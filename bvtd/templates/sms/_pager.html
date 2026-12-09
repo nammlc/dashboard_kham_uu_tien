@@ -1,0 +1,16 @@
+{# Chuyển trang: {{ pager(page, pages, 'sms_events') }} — thêm tham số URL ?trang=N. Ẩn khi chỉ có 1 trang. #}
+{% macro pager(page, pages, endpoint) -%}
+{% if pages > 1 %}
+{% set lo = [1, page - 2]|max %}{% set hi = [pages, page + 2]|min %}
+<nav class="flex flex-wrap items-center justify-center gap-1 px-5 py-3 border-t border-slate-100 text-sm" aria-label="Chuyển trang">
+  {% if page > 1 %}<a href="{{ url_for(endpoint, trang=page - 1) }}" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50">← Trước</a>{% endif %}
+  {% if lo > 1 %}<a href="{{ url_for(endpoint, trang=1) }}" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">1</a>{% if lo > 2 %}<span class="px-1 text-slate-400">…</span>{% endif %}{% endif %}
+  {% for n in range(lo, hi + 1) %}
+    {% if n == page %}<span aria-current="page" class="px-3 py-1.5 rounded-lg bg-slate-700 text-white font-semibold">{{ n }}</span>
+    {% else %}<a href="{{ url_for(endpoint, trang=n) }}" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">{{ n }}</a>{% endif %}
+  {% endfor %}
+  {% if hi < pages %}{% if hi < pages - 1 %}<span class="px-1 text-slate-400">…</span>{% endif %}<a href="{{ url_for(endpoint, trang=pages) }}" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">{{ pages }}</a>{% endif %}
+  {% if page < pages %}<a href="{{ url_for(endpoint, trang=page + 1) }}" class="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50">Sau →</a>{% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}

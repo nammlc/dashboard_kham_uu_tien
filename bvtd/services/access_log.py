@@ -23,6 +23,8 @@ EVENTS = {
     "password_change": "Đổi mật khẩu",
     "email_change":    "Đổi email đăng nhập",
     "logout":          "Đăng xuất",
+    "sms_event_lock":   "Khoá đợt khám lưu động",
+    "sms_event_unlock": "Mở khoá đợt khám lưu động",
     "session_expired": "Hết phiên (không thao tác)",
     "page":            "Xem trang",
     "action":          "Thao tác ghi dữ liệu",

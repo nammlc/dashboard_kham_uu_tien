@@ -1,12 +1,13 @@
 {# Đầu trang của mục SMS: tiêu đề mục + TAB THẬT (mỗi tab là một trang, luôn hiện ở mọi trang của mục, tab đang mở được tô màu).
    Dùng: {% from "sms/_tabs.html" import tabs %}{{ tabs('appointment', 'overview') }}
-   appointment: overview | compose | template      mobile: new | overview | compose | report #}
+   appointment: overview | compose | template      mobile: new | overview | compose | history | report #}
 {% from "_ui.html" import ic %}
 {% macro tabs(section, active) -%}
 {% if section == 'mobile' %}
   {% set title, desc, icon = 'Nhắc lịch khám lưu động', 'Thông báo đợt khám tại xã / trường học / công ty cho danh bạ của đợt và bệnh nhân cũ theo vùng.', 'truck' %}
   {% set items = [('new', 'Tạo đợt khám mới', url_for('sms_event_new')), ('overview', 'Các đợt khám', url_for('sms_events')),
-                  ('compose', 'Soạn & gửi tin', url_for('sms_compose', kind='mobile')), ('report', 'Báo cáo tỉ lệ đến', url_for('sms_event_report'))] %}
+                  ('compose', 'Soạn & gửi tin', url_for('sms_compose', kind='mobile')), ('history', 'Lịch sử gửi tin', url_for('sms_event_history')),
+                  ('report', 'Báo cáo tỉ lệ đến', url_for('sms_event_report'))] %}
 {% else %}
   {% set title, desc, icon = 'Nhắc lịch hẹn khám', 'Nhắc bệnh nhân đã có lịch hẹn: tự động 18:30 mỗi ngày hoặc gửi thủ công.', 'message' %}
   {% set items = [('overview', 'Tổng quan & cài đặt', url_for('sms_index')), ('compose', 'Soạn & gửi tin', url_for('sms_compose', kind='appointment')),

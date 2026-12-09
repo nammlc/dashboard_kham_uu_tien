@@ -308,12 +308,21 @@ def build_appointment_recipients(df, exam_date: date, c, only_ids: set[int] | No
 # ══════════════════════════════════════════════════════════════════════════════
 # Chiến dịch + hàng đợi
 # ══════════════════════════════════════════════════════════════════════════════
+# Tin thuộc đợt khám đang bị KHOÁ: giữ nguyên trong hàng đợi, không gửi (alias bảng tin nhắn phải là `m`).
+NOT_HELD = ("NOT EXISTS (SELECT 1 FROM sms_campaigns hk JOIN sms_events he ON he.id = hk.event_id "
+            "WHERE hk.id = m.campaign_id AND he.locked_at IS NOT NULL)")
+
+
 def create_campaign(c, *, kind, name, body, eligible, skipped, created_by, key=None, filters=None, mode=None, event_id=None):
     """Tạo chiến dịch + 1 dòng/ người nhận. Trả về (campaign_id, đã_tồn_tại). `key` trùng → không tạo lần 2."""
     if key:
         ex = c.execute("SELECT id FROM sms_campaigns WHERE campaign_key = %s", (key,)).fetchone()
         if ex:
             return ex["id"], True
+    if event_id:
+        ev = get_event(c, event_id)
+        if ev and ev.get("locked_at"):
+            raise ValueError(f"Đợt khám «{ev['name']}» đang bị KHOÁ nên không gửi được. Mở khoá (cần mật khẩu + OTP) rồi thử lại.")
     errs = template_errors(body)
     if errs:
         raise ValueError(" ".join(errs))
@@ -392,7 +401,7 @@ def _process_locked(out, limit, now):
         c.execute("UPDATE sms_messages SET status = 'unknown', error = 'Không rõ kết quả (tiến trình bị gián đoạn) — kiểm tra với nhà cung cấp trước khi gửi lại' "
                   "WHERE status = 'sending' AND queued_at < %s", (stuck_before,))
         st = get_settings(c)
-        queued = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE status = 'queued'").fetchone()["n"]
+        queued = c.execute(f"SELECT COUNT(*) AS n FROM sms_messages m WHERE m.status = 'queued' AND {NOT_HELD}").fetchone()["n"]
         out["remaining"] = queued
         if not queued:
             _finish_campaigns(c)
@@ -414,7 +423,7 @@ def _process_locked(out, limit, now):
             out["blocked"] = bmsg
             return out
         rows = c.execute("SELECT m.id, m.phone, m.body, m.attempts, k.mode FROM sms_messages m JOIN sms_campaigns k ON k.id = m.campaign_id "
-                         "WHERE m.status = 'queued' AND k.status = 'queued' ORDER BY m.id LIMIT %s", (min(limit, room),)).fetchall()
+                         f"WHERE m.status = 'queued' AND k.status = 'queued' AND {NOT_HELD} ORDER BY m.id LIMIT %s", (min(limit, room),)).fetchall()
     sandbox = SandboxProvider()
     for r in rows:
         prov = sandbox if r["mode"] == "sandbox" else provider
@@ -448,7 +457,7 @@ def _process_locked(out, limit, now):
                 out["failed"] += 1
     with PD._conn() as c:
         _finish_campaigns(c)
-        out["remaining"] = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE status = 'queued'").fetchone()["n"]
+        out["remaining"] = c.execute(f"SELECT COUNT(*) AS n FROM sms_messages m WHERE m.status = 'queued' AND {NOT_HELD}").fetchone()["n"]
     return out
 
 
@@ -463,13 +472,13 @@ def queue_diagnosis(now: datetime | None = None) -> dict:
     """Vì sao tin đang chờ chưa đi? Trả về {waiting, reason}. Chỉ ĐỌC, không gửi gì. reason=None → hàng đợi đi được bình thường."""
     now = now or S.vn_now()
     with PD._conn() as c:
-        waiting = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE status IN ('queued','sending')").fetchone()["n"]
+        waiting = c.execute(f"SELECT COUNT(*) AS n FROM sms_messages m WHERE m.status IN ('queued','sending') AND {NOT_HELD}").fetchone()["n"]
         if not waiting:
             return {"waiting": 0, "reason": None}
         st = get_settings(c)
         room = int(st["daily_cap"]) - sent_today(c)
         live = c.execute("SELECT COUNT(*) AS n FROM sms_messages m JOIN sms_campaigns k ON k.id = m.campaign_id "
-                         "WHERE m.status = 'queued' AND k.status = 'queued' AND k.mode = 'live'").fetchone()["n"]
+                         f"WHERE m.status = 'queued' AND k.status = 'queued' AND k.mode = 'live' AND {NOT_HELD}").fetchone()["n"]
     reason = None
     if st["enabled"] != "1":
         reason = "Công tắc «Bật gửi SMS» đang TẮT — hãy bật rồi lưu cài đặt."
@@ -645,6 +654,38 @@ def list_events(c) -> list[dict]:
     for r in rows:
         d = PD.dict_row(r); d["event_date"] = PD._as_date(d["event_date"]); out.append(d)
     return out
+
+
+EVENTS_PER_PAGE = 10
+
+
+def list_events_page(c, page: int = 1, per: int = EVENTS_PER_PAGE) -> tuple[list[dict], int, int, int]:
+    """Một trang các đợt khám (mới nhất trước) → (đợt, tổng số đợt, tổng số trang, trang hiện tại đã chuẩn hoá)."""
+    total = c.execute("SELECT COUNT(*) AS n FROM sms_events WHERE deleted_at IS NULL").fetchone()["n"]
+    pages = max(1, -(-total // per))
+    page = min(max(1, int(page or 1)), pages)
+    rows = c.execute("SELECT e.*, (SELECT COUNT(*) FROM sms_contacts x WHERE x.event_id = e.id AND x.deleted_at IS NULL) AS n_contacts, "
+                     "(SELECT COUNT(*) FROM sms_campaigns k WHERE k.event_id = e.id) AS n_campaigns "
+                     "FROM sms_events e WHERE e.deleted_at IS NULL ORDER BY e.event_date DESC, e.id DESC LIMIT %s OFFSET %s",
+                     (per, (page - 1) * per)).fetchall()
+    out = []
+    for r in rows:
+        d = PD.dict_row(r); d["event_date"] = PD._as_date(d["event_date"]); out.append(d)
+    return out, total, pages, page
+
+
+def lock_event(event_id, by: str) -> bool:
+    """Khoá đợt: không tạo thêm lần gửi, tin đang chờ của đợt bị giữ lại. Ai trong nhóm quản trị SMS cũng khoá được (an toàn)."""
+    with PD._conn() as c:
+        return bool(c.execute("UPDATE sms_events SET locked_at = %s, locked_by = %s WHERE id = %s AND deleted_at IS NULL AND locked_at IS NULL",
+                              (PD._now(), str(by or "")[:120], int(event_id))).rowcount)
+
+
+def unlock_event(event_id) -> bool:
+    """Mở khoá — CHỈ gọi sau khi đã xác thực mật khẩu + OTP (app.py: sms_event_unlock)."""
+    with PD._conn() as c:
+        return bool(c.execute("UPDATE sms_events SET locked_at = NULL, locked_by = '' WHERE id = %s AND deleted_at IS NULL AND locked_at IS NOT NULL",
+                              (int(event_id),)).rowcount)
 
 
 def delete_event(event_id) -> bool:

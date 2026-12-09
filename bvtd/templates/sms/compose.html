@@ -73,7 +73,7 @@
     {% if events %}
     <select name="event_id" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2">
       <option value="">— chọn đợt khám —</option>
-      {% for e in events %}<option value="{{ e.id }}" {% if event and event.id == e.id %}selected{% endif %}>{{ e.event_date.strftime('%d/%m/%Y') }} · {{ e.name }} · {{ e.location }} ({{ e.n_contacts }} người trong danh bạ)</option>{% endfor %}
+      {% for e in events %}<option value="{{ e.id }}" {% if event and event.id == e.id %}selected{% endif %}>{{ e.event_date.strftime('%d/%m/%Y') }} · {{ e.name }} · {{ e.location }} ({{ e.n_contacts }} người trong danh bạ){% if e.locked_at %} — 🔒 ĐÃ KHOÁ{% endif %}</option>{% endfor %}
     </select>
     {% else %}
     <p class="text-sm bg-slate-50 border border-dashed border-slate-300 rounded-lg px-4 py-3 text-slate-500">Chưa có đợt khám nào.</p>

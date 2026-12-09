@@ -116,3 +116,10 @@ Code: `services/yoursales.py` · tài liệu API: https://docs.yoursales.vn (SMS
   Lỗi 4xx (sai brand, sai key, sai nội dung) → `failed`, hiện lý do ở trang chiến dịch.
 - Kiểm thử không gọi mạng: `python -m unittest tests.test_yoursales`.
 - Lần đầu: đặt biến → redeploy → bật **Bật gửi SMS** → **Gửi thử** tới 1 số nhân viên → kiểm tra điện thoại nhận tin hiển thị đúng brandname.
+
+## Đợt khám lưu động: phân trang, lịch sử, khoá đợt
+- **Các đợt khám** (`/sms/su-kien`) hiện 10 đợt/trang (`?trang=N`). **Lịch sử gửi tin** nằm ở tab riêng (`/sms/su-kien/lich-su`, 15 lần/trang).
+- **Khoá đợt:** nút «🔒 Khoá» ở danh sách đợt hoặc trang đợt (ai trong nhóm quản trị SMS cũng bấm được). Đợt khoá thì: không soạn/gửi thêm được, **tin đang chờ của đợt bị giữ lại** (không gửi), danh bạ vẫn xem được.
+- **Mở khoá:** «🔓 Mở khoá» → nhập **mật khẩu + mã OTP** của tài khoản đang đăng nhập (đúng cả hai mới mở; sai nhiều lần sẽ bị tạm khoá). Tài khoản chưa có mật khẩu hoặc chưa thiết lập 2 bước thì phải thiết lập ở trang Tài khoản trước.
+- Mọi lần khoá/mở khoá được ghi vào Nhật ký truy cập.
+- Cơ sở dữ liệu: thêm cột `sms_events.locked_at`, `locked_by` — tự tạo khi khởi động (`ALTER … IF NOT EXISTS`).

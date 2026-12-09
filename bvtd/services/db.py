@@ -169,7 +169,9 @@ CREATE TABLE IF NOT EXISTS sms_events (
     note       TEXT        NOT NULL DEFAULT '',
     created_by TEXT        NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    locked_at  TIMESTAMPTZ,                                         -- đợt bị KHOÁ: không tạo thêm lần gửi, tin đang chờ bị giữ lại
+    locked_by  TEXT        NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sms_contacts (
@@ -199,6 +201,8 @@ CREATE TABLE IF NOT EXISTS sms_regions (
 ALTER TABLE patients      ADD COLUMN IF NOT EXISTS commune    TEXT   NOT NULL DEFAULT '';
 ALTER TABLE sms_campaigns ADD COLUMN IF NOT EXISTS event_id   BIGINT;
 ALTER TABLE sms_messages  ADD COLUMN IF NOT EXISTS contact_id BIGINT;
+ALTER TABLE sms_events    ADD COLUMN IF NOT EXISTS locked_at  TIMESTAMPTZ;
+ALTER TABLE sms_events    ADD COLUMN IF NOT EXISTS locked_by  TEXT NOT NULL DEFAULT '';
 """
 
 _pools: dict[str, ConnectionPool] = {}

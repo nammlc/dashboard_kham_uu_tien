@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% set sms_section = 'mobile' %}
+{% from "sms/_tabs.html" import tabs %}
+{% block title %}Mở khoá đợt khám{% endblock %}
+{% block page_title %}Tin nhắn SMS · Mở khoá đợt khám{% endblock %}
+{% block content %}
+{{ tabs('mobile', 'overview') }}
+<div class="max-w-md bg-white rounded-xl border border-slate-200 px-6 py-5">
+  <p class="text-sm text-slate-700">Đợt <b>{{ ev.name }}</b> ({{ ev.event_date.strftime('%d/%m/%Y') }}) đang bị khoá{% if ev.locked_by %} bởi <b class="break-all">{{ ev.locked_by }}</b>{% endif %}.
+    Để mở khoá, nhập <b>mật khẩu</b>{% if need_otp %} <b>và mã OTP</b>{% endif %} của tài khoản đang đăng nhập.</p>
+  {% if blocked %}
+    <p class="mt-4 text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">{{ blocked }}</p>
+    <a href="{{ url_for('account_page') }}" class="inline-block mt-3 text-sm text-brand-600 hover:underline">Mở trang Tài khoản →</a>
+  {% else %}
+  <form method="POST" autocomplete="off" class="mt-4">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label for="password" class="block text-sm font-semibold text-slate-600 mb-1.5">Mật khẩu</label>
+    <input type="password" id="password" name="password" required autofocus autocomplete="current-password" class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+    {% if need_otp %}
+    <label for="code" class="block text-sm font-semibold text-slate-600 mt-3 mb-1.5">Mã OTP 6 số hiện tại</label>
+    <input type="text" id="code" name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 \-]{6,8}" maxlength="8" placeholder="000 000"
+           class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-center text-xl tracking-[.3em] font-semibold focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+    {% endif %}
+    <button type="submit" class="w-full mt-4 bg-navy hover:bg-navy-2 text-white font-semibold rounded-lg py-2.5 text-sm transition-colors">Mở khoá đợt khám</button>
+  </form>
+  {% endif %}
+  <p class="text-center mt-3"><a href="{{ url_for('sms_events') }}" class="text-xs text-slate-500 underline">Huỷ</a></p>
+</div>
+{% endblock %}

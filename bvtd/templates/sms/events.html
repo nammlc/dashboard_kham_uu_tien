@@ -1,50 +1,41 @@
 {% extends "base.html" %}
 {% set sms_section = 'mobile' %}
 {% from "sms/_tabs.html" import tabs %}
+{% from "sms/_pager.html" import pager %}
 {% block title %}Nhắc lịch khám lưu động{% endblock %}
 {% block page_title %}Tin nhắn SMS · Nhắc lịch khám lưu động{% endblock %}
 {% block content %}
 {{ tabs('mobile', 'overview') }}
 <div class="bg-white rounded-xl border border-slate-200 mb-5">
-  <div class="px-5 py-4 border-b border-slate-100"><h3 class="font-semibold text-slate-800 text-sm">Các đợt khám lưu động</h3></div>
+  <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center gap-2">
+    <h3 class="font-semibold text-slate-800 text-sm">Các đợt khám lưu động</h3>
+    <span class="text-xs text-slate-400">{{ total }} đợt · trang {{ page }}/{{ pages }}</span>
+    <a href="{{ url_for('sms_event_history') }}" class="ml-auto text-xs text-brand-600 hover:underline">Xem lịch sử gửi tin →</a>
+  </div>
   <div class="divide-y divide-slate-100">
     {% for e in events %}
-    <div class="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-slate-50">
+    <div class="flex flex-wrap items-center gap-3 px-5 py-3 hover:bg-slate-50 {% if e.locked_at %}bg-slate-50/70{% endif %}">
       <a href="{{ url_for('sms_event', eid=e.id) }}" class="flex-1 min-w-[16rem]">
-        <div class="flex items-center gap-2"><b class="text-sm text-slate-800">{{ e.name }}</b>
-          <span class="text-xs bg-slate-100 text-slate-600 rounded-full px-2 py-0.5">{{ audiences.get(e.audience, e.audience) }}</span></div>
+        <div class="flex flex-wrap items-center gap-2"><b class="text-sm text-slate-800">{{ e.name }}</b>
+          <span class="text-xs bg-slate-100 text-slate-600 rounded-full px-2 py-0.5">{{ audiences.get(e.audience, e.audience) }}</span>
+          {% if e.locked_at %}<span class="text-xs bg-red-50 text-red-700 border border-red-200 rounded-full px-2 py-0.5 font-semibold">🔒 Đã khoá</span>{% endif %}</div>
         <p class="text-xs text-slate-500 mt-0.5">{{ e.event_date.strftime('%d/%m/%Y') }}{% if e.event_time %} lúc {{ e.event_time }}{% endif %} · {{ e.location }}</p>
         <p class="text-xs text-slate-400 mt-0.5">{{ e.n_contacts }} người trong danh bạ · {{ e.n_campaigns }} lần gửi tin</p>
       </a>
       <a href="{{ url_for('sms_event', eid=e.id) }}" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 hover:bg-white">Danh bạ</a>
-      <a href="{{ url_for('sms_compose', kind='mobile', event_id=e.id) }}" class="text-xs border border-slate-300 text-slate-700 rounded-lg px-3 py-1.5 hover:bg-slate-50">Soạn tin</a>
+      {% if e.locked_at %}
+        <span class="text-xs border border-slate-200 text-slate-300 rounded-lg px-3 py-1.5 cursor-not-allowed" title="Đợt đang khoá">Soạn tin</span>
+        <a href="{{ url_for('sms_event_unlock', eid=e.id) }}" class="text-xs border border-emerald-300 text-emerald-700 rounded-lg px-3 py-1.5 hover:bg-emerald-50">🔓 Mở khoá</a>
+      {% else %}
+        <a href="{{ url_for('sms_compose', kind='mobile', event_id=e.id) }}" class="text-xs border border-slate-300 text-slate-700 rounded-lg px-3 py-1.5 hover:bg-slate-50">Soạn tin</a>
+        <form method="POST" action="{{ url_for('sms_event_lock', eid=e.id) }}" onsubmit="return confirm('Khoá đợt «{{ e.name|replace("'", "")|e }}»? Sẽ không gửi thêm được cho đến khi mở khoá bằng mật khẩu + OTP.')">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="trang" value="{{ page }}">
+          <button class="text-xs border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50">🔒 Khoá</button>
+        </form>
+      {% endif %}
     </div>
     {% else %}<p class="px-5 py-10 text-center text-slate-400 text-sm">Chưa có đợt khám nào. Mở tab «Tạo đợt khám mới» để bắt đầu.</p>{% endfor %}
   </div>
-</div>
-
-<div class="bg-white rounded-xl border border-slate-200">
-  <div class="px-5 py-4 border-b border-slate-100"><h3 class="font-semibold text-slate-800 text-sm">Các lần gửi tin khám lưu động gần đây</h3></div>
-  <div class="overflow-x-auto">
-    <table class="w-full text-sm" style="min-width:640px">
-      <thead><tr class="bg-slate-50 text-xs font-semibold text-slate-500 ">
-        <th class="px-4 py-3 text-left">Chiến dịch</th><th class="px-3 py-3 text-left">Tạo lúc</th><th class="px-3 py-3 text-left">Chế độ</th>
-        <th class="px-3 py-3">Đã gửi</th><th class="px-3 py-3">Chờ</th><th class="px-3 py-3">Lỗi</th><th class="px-3 py-3">Bị loại</th></tr></thead>
-      <tbody class="divide-y divide-slate-100">
-        {% for k in campaigns %}
-        <tr class="hover:bg-slate-50">
-          <td class="px-4 py-3"><a href="{{ url_for('sms_campaign', cid=k.id) }}" class="font-medium text-brand-700 hover:underline">{{ k.name }}</a>
-            <span class="text-xs text-slate-400 block">{{ kinds.get(k.kind, k.kind) }} · {{ k.created_by }}</span></td>
-          <td class="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">{{ k.created_at.strftime('%d/%m/%Y %H:%M') if k.created_at else '' }}</td>
-          <td class="px-3 py-3 text-xs">{% if k.mode == 'sandbox' %}<span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-amber-700"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>thử</span>{% else %}<span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-emerald-700"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>thật</span>{% endif %}</td>
-          <td class="px-3 py-3 text-center font-semibold text-emerald-600">{{ k.n_sent }}</td>
-          <td class="px-3 py-3 text-center">{{ k.n_wait }}</td>
-          <td class="px-3 py-3 text-center {% if k.n_fail %}text-red-600 font-semibold{% endif %}">{{ k.n_fail }}</td>
-          <td class="px-3 py-3 text-center text-slate-400">{{ k.n_skip }}</td>
-        </tr>
-        {% else %}<tr><td colspan="7" class="px-5 py-8 text-center text-slate-400">Chưa có lần gửi nào.</td></tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {{ pager(page, pages, 'sms_events') }}
 </div>
 {% endblock %}

@@ -187,3 +187,103 @@ class DrainRoute(AppTestCase, Base):
         self.enable()
         r = self.client.post("/sms/gui-ngay", data={"csrf": "tok"}, follow_redirects=True)
         self.assertIn("Đã gửi 1", r.get_data(as_text=True))
+
+
+# ═══════════ Đợt khám lưu động: phân trang, trang lịch sử riêng, khoá / mở khoá (mật khẩu + OTP) ═══════════
+import datetime as _dt
+
+
+def _mk_event(name, locked=False, day=1):
+    eid = SMS.create_event(name, "dan", _dt.date(2026, 12, day), "07:30", "Trạm y tế", "", "t@x.vn")
+    if locked:
+        SMS.lock_event(eid, "t@x.vn")
+    return eid
+
+
+class EventPagesAndLock(AppTestCase, Base):
+    def setUp(self):
+        AppTestCase.setUp(self); Base.setUp(self)
+        A.app.config.update(SMS_HOTLINE="02373 123 456", SMS_BRANDNAME="BvdkTamDuc", SMS_PROVIDER="sandbox", SMS_ADMIN_EMAILS="t@x.vn")
+        with self.client.session_transaction() as s:
+            s["csrf"] = "tok"; s["last_active"] = time.time()
+
+    def test_events_paginated_10_per_page_and_history_is_separate(self):
+        for i in range(23):
+            _mk_event(f"Đợt số {i:02d}", day=1 + i % 28)
+        p1 = self.client.get("/sms/su-kien").get_data(as_text=True)
+        self.assertEqual(p1.count("Soạn tin</a>"), 10)
+        self.assertIn("23 đợt · trang 1/3", p1)
+        self.assertNotIn("Các lần gửi tin khám lưu động gần đây", p1)           # đã tách sang trang riêng
+        self.assertEqual(self.client.get("/sms/su-kien?trang=3").get_data(as_text=True).count("Soạn tin</a>"), 3)
+        self.assertIn("trang 3/3", self.client.get("/sms/su-kien?trang=999").get_data(as_text=True))   # trang quá lớn → trang cuối
+        self.assertIn("trang 1/3", self.client.get("/sms/su-kien?trang=abc").get_data(as_text=True))
+        h = self.client.get("/sms/su-kien/lich-su")
+        self.assertEqual(h.status_code, 200)
+        self.assertIn("Lịch sử gửi tin khám lưu động", h.get_data(as_text=True))
+
+    def test_lock_blocks_campaign_and_holds_queue(self):
+        eid = _mk_event("Khám Trường Văn")
+        rec = {"patient_id": None, "contact_id": None, "name": "An", "phone": "0912345678", "exam_date": _dt.date(2026, 12, 12), "exam_time": ""}
+        with SMS.PD._conn() as c:
+            cid, _ = SMS.create_campaign(c, kind="mobile", name="t", body="Xin chao {ten}", eligible=[rec], skipped=[], created_by="t", event_id=eid)
+        self.enable()
+        self.assertTrue(SMS.lock_event(eid, "t@x.vn"))
+        self.assertFalse(SMS.lock_event(eid, "t@x.vn"))                                   # khoá lần 2: không đổi gì
+        self.assertEqual(SMS.process_queue()["sent"], 0)                                  # tin đang chờ bị giữ
+        self.assertEqual(SMS.queue_diagnosis()["waiting"], 0)
+        with SMS.PD._conn() as c, self.assertRaises(ValueError):                          # tạo lần gửi mới cũng bị chặn
+            SMS.create_campaign(c, kind="mobile", name="t2", body="Xin chao {ten}", eligible=[rec], skipped=[], created_by="t", event_id=eid)
+        self.assertTrue(SMS.unlock_event(eid))
+        self.assertEqual(SMS.process_queue()["sent"], 1)                                  # mở khoá → tin đi tiếp
+
+    def test_lock_button_and_locked_ui(self):
+        eid = _mk_event("Đợt A")
+        r = self.client.post(f"/sms/su-kien/{eid}/khoa", data={"csrf": "tok"}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("Đã khoá đợt khám", r); self.assertIn("🔓 Mở khoá", r)
+        self.assertEqual(self.client.post(f"/sms/su-kien/{eid}/khoa", data={"csrf": "sai"}).status_code, 400)
+        # luồng soạn tin: chọn đợt đã khoá → không đi tiếp được sang bước sau
+        r = self.client.post("/sms/gui", data={"csrf": "tok", "kind": "mobile", "step": "recipients", "event_id": str(eid), "aud": ["contacts"]}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("đang bị KHOÁ", r)
+        self.assertIn("ĐÃ KHOÁ", self.client.get("/sms/gui?kind=mobile").get_data(as_text=True))     # ô chọn đợt có nhãn khoá
+
+    def test_unlock_requires_password_and_otp(self):
+        eid = _mk_event("Đợt B", locked=True)
+        row = {"email": "t@x.vn", "password_hash": "x", "totp_secret": "enc", "totp_last_step": 0}
+        fake = mock.MagicMock()
+        fake.verify.side_effect = lambda e, pw: row if pw == "dung" else None
+        fake.use_totp_step.return_value = True
+        base = [mock.patch.object(A, "_account_row", lambda: row), mock.patch.object(A, "_admins", lambda: fake),
+                mock.patch.object(A.TF, "decrypt", lambda *a, **k: "SECRET")]
+        for p in base:
+            p.start(); self.addCleanup(p.stop)
+        url = f"/sms/su-kien/{eid}/mo-khoa"
+        self.assertEqual(self.client.get(url).status_code, 200)
+        # sai mật khẩu → vẫn khoá, mã OTP không bị tiêu
+        with mock.patch.object(A.TF, "verify", return_value=5):
+            self.client.post(url, data={"csrf": "tok", "password": "sai", "code": "123456"})
+        self.assertIsNotNone(self._ev(eid)["locked_at"]); fake.use_totp_step.assert_not_called()
+        # đúng mật khẩu, sai OTP → vẫn khoá
+        with mock.patch.object(A.TF, "verify", return_value=None):
+            self.client.post(url, data={"csrf": "tok", "password": "dung", "code": "000000"})
+        self.assertIsNotNone(self._ev(eid)["locked_at"])
+        # thiếu CSRF → vẫn khoá
+        with mock.patch.object(A.TF, "verify", return_value=5):
+            self.client.post(url, data={"password": "dung", "code": "123456"})
+        self.assertIsNotNone(self._ev(eid)["locked_at"])
+        # đúng cả hai → mở
+        with mock.patch.object(A.TF, "verify", return_value=5):
+            r = self.client.post(url, data={"csrf": "tok", "password": "dung", "code": "123456"}, follow_redirects=True)
+        self.assertIsNone(self._ev(eid)["locked_at"]); self.assertIn("Đã mở khoá", r.get_data(as_text=True))
+
+    def test_unlock_blocked_without_password_or_otp_setup(self):
+        eid = _mk_event("Đợt C", locked=True)
+        row = {"email": "t@x.vn", "password_hash": "", "totp_secret": "", "totp_last_step": 0}
+        p = mock.patch.object(A, "_account_row", lambda: row); p.start(); self.addCleanup(p.stop)
+        html = self.client.get(f"/sms/su-kien/{eid}/mo-khoa").get_data(as_text=True)
+        self.assertIn("chưa có mật khẩu", html)
+        self.client.post(f"/sms/su-kien/{eid}/mo-khoa", data={"csrf": "tok", "password": "", "code": ""})
+        self.assertIsNotNone(self._ev(eid)["locked_at"])
+
+    def _ev(self, eid):
+        with SMS.PD._conn() as c:
+            return SMS.get_event(c, eid)

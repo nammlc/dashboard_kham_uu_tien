@@ -309,6 +309,7 @@ class SecurityTests(RegisterBase):
         public = {"register_page", "register_done", "static", "login", "logout", "auth_google", "auth_callback", "health",
                   "login_google", "google_callback", "login_otp", "login_otp_setup", "login_otp_cancel", "forgot_password", "reset_password", "otp_recover_send", "otp_recover_confirm",                       # đăng nhập Google (chưa đăng nhập thì phải vào được)
                   "session_status", "keepalive", "robots_txt", "sitemap_xml",
+                  "sms_webhook_yoursales",   # YourSales gọi vào (GET) báo trạng thái giao tin; tự bảo vệ bằng ?token= (404 nếu chưa cấu hình)
                   "favicon"}   # icon trang (công khai, Google cần lấy được); tự kiểm tra đăng nhập, trả 401 JSON thay vì chuyển hướng
         open_ones = [ep for ep, fn in A.app.view_functions.items() if ep not in public and not hasattr(fn, "__wrapped__")]
         self.assertEqual(open_ones, [])

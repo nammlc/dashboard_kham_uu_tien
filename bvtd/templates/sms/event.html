@@ -8,8 +8,19 @@
 <div class="mb-4 flex flex-wrap items-center gap-3 text-sm">
   <a href="{{ url_for('sms_events') }}" class="text-brand-600 hover:underline">← Các đợt khám lưu động</a>
   <span class="text-slate-500">{{ audiences.get(ev.audience, ev.audience) }} · {{ ev.event_date.strftime('%d/%m/%Y') }}{% if ev.event_time %} lúc {{ ev.event_time }}{% endif %} · {{ ev.location }}</span>
-  <a href="{{ url_for('sms_compose', kind='mobile', event_id=ev.id) }}" class="ml-auto border border-slate-300 text-slate-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-slate-50">Soạn tin cho đợt này →</a>
+  {% if ev.locked_at %}
+  <a href="{{ url_for('sms_event_unlock', eid=ev.id) }}" class="ml-auto border border-emerald-300 text-emerald-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-emerald-50">🔓 Mở khoá đợt này</a>
+  {% else %}
+  <form method="POST" action="{{ url_for('sms_event_lock', eid=ev.id) }}" class="ml-auto" onsubmit="return confirm('Khoá đợt này? Sẽ không gửi thêm được cho đến khi mở khoá bằng mật khẩu + OTP.')">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button class="border border-red-200 text-red-600 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-red-50">🔒 Khoá đợt</button>
+  </form>
+  <a href="{{ url_for('sms_compose', kind='mobile', event_id=ev.id) }}" class="border border-slate-300 text-slate-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-slate-50">Soạn tin cho đợt này →</a>
+  {% endif %}
 </div>
+{% if ev.locked_at %}
+<p class="mb-4 text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-2.5">🔒 Đợt này đang bị <b>khoá</b>{% if ev.locked_by %} bởi {{ ev.locked_by }}{% endif %}: không gửi thêm được, tin đang chờ (nếu có) được giữ lại. Mở khoá cần mật khẩu + mã OTP.</p>
+{% endif %}
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
   <form method="POST" enctype="multipart/form-data" id="addForm" class="bg-white rounded-xl border border-slate-200 p-5 space-y-3 self-start lg:col-span-1">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="act" value="add">
