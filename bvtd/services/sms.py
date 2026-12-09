@@ -141,7 +141,12 @@ class SandboxProvider(Provider):
         return SendResult(True, msg_id=f"sandbox-{ref}")
 
 
-_PROVIDERS = {"sandbox": lambda: SandboxProvider()}
+def _yoursales():
+    from services.yoursales import YourSalesProvider        # import muộn: yoursales.py cần Provider ở đây
+    return YourSalesProvider()
+
+
+_PROVIDERS = {"sandbox": lambda: SandboxProvider(), "yoursales": _yoursales}
 
 
 def register_provider(name: str, factory):
@@ -450,6 +455,23 @@ def _finish_campaigns(c):
         left = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE campaign_id = %s AND status IN ('queued','sending')", (k["id"],)).fetchone()["n"]
         if left == 0:
             c.execute("UPDATE sms_campaigns SET status = 'done', finished_at = %s WHERE id = %s", (PD._now(), k["id"]))
+
+
+def apply_delivery_status(msg_id: str, status: str, error_code=None) -> int:
+    """Webhook của nhà cung cấp báo trạng thái giao tin (theo msg_id đã lưu lúc gửi). Trả về số dòng cập nhật.
+    success → delivered; failed → failed (kèm mã lỗi). Chỉ cập nhật tin đã gửi đi (sent/unknown/failed/delivered), không đụng tin đang chờ."""
+    msg_id = str(msg_id or "").strip()[:100]
+    status = str(status or "").strip().lower()
+    if not msg_id or status not in ("success", "failed"):
+        return 0
+    now = PD._now()
+    with PD._conn() as c:
+        if status == "success":
+            return c.execute("UPDATE sms_messages SET status = 'delivered', delivered_at = %s, error = '' "
+                             "WHERE provider_msg_id = %s AND status IN ('sent','unknown','failed')", (now, msg_id)).rowcount
+        err = f"Nhà mạng báo không giao được (mã lỗi {str(error_code or '?')[:40]})"
+        return c.execute("UPDATE sms_messages SET status = 'failed', error = %s "
+                         "WHERE provider_msg_id = %s AND status IN ('sent','unknown')", (err, msg_id)).rowcount
 
 
 def retry_failed(campaign_id: int) -> int:

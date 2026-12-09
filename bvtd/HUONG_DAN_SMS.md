@@ -97,3 +97,22 @@ Khi đã chọn, gửi mình **tài liệu API** (hoặc trang tài liệu) — 
 ## Kiểm thử
 `python -m unittest tests.test_sms tests.test_sms_wizard` — chạy bằng SQLite giả + nhà cung cấp sandbox: nội dung tin, người nhận, hàng đợi,
 hạn mức, giờ nghỉ, lỗi tạm/vĩnh viễn, tin không rõ kết quả, nhắc tự động 1 lần/ngày, quyền admin.
+
+## Gửi thật qua YourSales (`SMS_PROVIDER=yoursales`)
+Code: `services/yoursales.py` · tài liệu API: https://docs.yoursales.vn (SMS Brandname → API gửi tin nhắn CSKH).
+
+| Biến | Ý nghĩa |
+|---|---|
+| `SMS_PROVIDER` | đặt `yoursales` |
+| `YOURSALES_API_KEY` | API key YourSales cấp (chuỗi dùng cho `Authorization: Basic …`). **Chỉ đặt trên Coolify, không ghi vào code/git/chat.** |
+| `SMS_BRANDNAME` | brandname **đã được YourSales kích hoạt** cho tài khoản (≤ 11 ký tự, chữ + số) |
+| `YOURSALES_WEBHOOK_TOKEN` | chuỗi bí mật tự đặt (dài, ngẫu nhiên) để bảo vệ webhook trạng thái |
+| `YOURSALES_BASE_URL`, `YOURSALES_SEND_PATH`, `YOURSALES_TIMEOUT` | tuỳ chọn (mặc định `https://api.yoursales.vn`, `/api/public/sms/send`, 10 giây) |
+
+- Mỗi tin gọi `POST /api/public/sms/send` với `phone` (84…), `msg`, `brand`, `tracking_id` (= mã tin trong hệ thống).
+- **Webhook trạng thái giao tin:** nhờ YourSales cấu hình URL
+  `https://<tên-miền-app>/sms/webhook/yoursales?token=<YOURSALES_WEBHOOK_TOKEN>` → tin `sent` chuyển thành `delivered` hoặc `failed`.
+- Lỗi mạng trước khi tới YourSales → tự thử lại (tối đa 3 lần). Hết thời gian chờ / lỗi 5xx / phản hồi thiếu `msg_id` → trạng thái `unknown`, **không tự gửi lại**.
+  Lỗi 4xx (sai brand, sai key, sai nội dung) → `failed`, hiện lý do ở trang chiến dịch.
+- Kiểm thử không gọi mạng: `python -m unittest tests.test_yoursales`.
+- Lần đầu: đặt biến → redeploy → bật **Bật gửi SMS** → **Gửi thử** tới 1 số nhân viên → kiểm tra điện thoại nhận tin hiển thị đúng brandname.

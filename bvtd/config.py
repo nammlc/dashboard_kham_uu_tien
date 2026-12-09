@@ -72,6 +72,12 @@ class Config:
     SMS_AUTO_WINDOW   = os.environ.get("SMS_AUTO_WINDOW", "17:00-21:30")
     SMS_MAX_RECIPIENTS    = int(os.environ.get("SMS_MAX_RECIPIENTS", "1000"))      # tối đa người nhận mỗi lần gửi
     SMS_PRICE_PER_SEGMENT = int(os.environ.get("SMS_PRICE_PER_SEGMENT", "450"))    # đ/tin — chỉ để ước tính chi phí
+    # YourSales (SMS_PROVIDER=yoursales) — API key tuyệt đối KHÔNG ghi vào code/git, chỉ đặt ở biến môi trường
+    YOURSALES_API_KEY       = os.environ.get("YOURSALES_API_KEY", "")
+    YOURSALES_BASE_URL      = os.environ.get("YOURSALES_BASE_URL", "https://api.yoursales.vn")
+    YOURSALES_SEND_PATH     = os.environ.get("YOURSALES_SEND_PATH", "/api/public/sms/send")
+    YOURSALES_TIMEOUT       = os.environ.get("YOURSALES_TIMEOUT", "10")
+    YOURSALES_WEBHOOK_TOKEN = os.environ.get("YOURSALES_WEBHOOK_TOKEN", "")        # chuỗi bí mật gắn vào URL webhook (?token=...)
 
     # ── Google Sheets ─────────────────────────────────────────────────────────
     SHEET_ID   = os.environ.get("SHEET_ID", "1EYiRA3ar41aue8DlbWA7JTKoLL0M2tiLTcZINhdMfTs")

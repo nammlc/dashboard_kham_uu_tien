@@ -1683,6 +1683,8 @@ def sms_settings_save():
     try:
         if want_enabled == "1":
             provider = SMS.get_provider()
+            if provider.name == "yoursales" and not str(app.config.get("YOURSALES_API_KEY", "")).strip():
+                raise ValueError("Không bật được: chưa đặt YOURSALES_API_KEY.")
             if provider.real and not SMS.validate_brand(app.config.get("SMS_BRANDNAME", ""))[0]:
                 raise ValueError("Không bật được: " + SMS.validate_brand(app.config.get("SMS_BRANDNAME", ""))[1])
             if not str(app.config.get("SMS_HOTLINE", "")).strip():
@@ -2170,6 +2172,24 @@ def sms_optout():
     with PD._conn() as c:
         rows = c.execute("SELECT * FROM sms_optout ORDER BY created_at DESC LIMIT 500").fetchall()
     return render_template("sms/optout.html", rows=[PD.dict_row(r) for r in rows])
+
+
+@app.route("/sms/webhook/yoursales", methods=["GET"])
+def sms_webhook_yoursales():
+    """YourSales gọi (GET) để báo trạng thái giao tin: msg_id, status (success|failed), error_code, phone, tracking_id.
+    Công khai nhưng bắt buộc có ?token= đúng YOURSALES_WEBHOOK_TOKEN (so sánh hằng thời gian). Phải trả lời < 2 giây."""
+    want = str(app.config.get("YOURSALES_WEBHOOK_TOKEN", "")).strip()
+    if not want:
+        abort(404)                                                    # chưa cấu hình → coi như không tồn tại
+    if not hmac.compare_digest(str(request.args.get("token", "")), want):
+        abort(403)
+    from services import sms as SMS
+    try:
+        n = SMS.apply_delivery_status(request.args.get("msg_id", ""), request.args.get("status", ""), request.args.get("error_code"))
+    except Exception as e:                                            # lỗi DB: trả 500 để YourSales gọi lại
+        app.logger.error(f"sms webhook: {e}")
+        return jsonify({"ok": False}), 500
+    return jsonify({"ok": True, "updated": n}), 200
 
 
 @app.route("/lich-kham")
