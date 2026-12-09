@@ -1654,12 +1654,15 @@ def sms_index():
         settings = SMS.get_settings(c)
         sent_today = SMS.sent_today(c)
         tpl = SMS.appointment_template(c)
-        camps = _sms_recent_campaigns(c, ("appointment", "test"))
+        n_camps = c.execute("SELECT COUNT(*) AS n FROM sms_campaigns WHERE kind IN ('appointment','test')").fetchone()["n"]
+        camp_pages = max(1, -(-n_camps // CAMPAIGNS_PER_PAGE))
+        camp_page = min(max(1, request.args.get("trang", 1, type=int)), camp_pages)
+        camps = _sms_recent_campaigns(c, ("appointment", "test"), CAMPAIGNS_PER_PAGE, (camp_page - 1) * CAMPAIGNS_PER_PAGE)
         n_optout = c.execute("SELECT COUNT(*) AS n FROM sms_optout").fetchone()["n"]
     return render_template("sms/index.html", settings=settings, provider=provider, provider_err=provider_err,
                            brand=app.config.get("SMS_BRANDNAME", ""), brand_ok=cfg_ok_brand, brand_msg=brand_msg,
                            hotline=app.config.get("SMS_HOTLINE", ""), quiet=SMS.in_quiet_hours(), sent_today=sent_today,
-                           preview=preview, tomorrow=tomorrow, campaigns=camps, queue=_sms_queue_diag(),
+                           preview=preview, tomorrow=tomorrow, campaigns=camps, queue=_sms_queue_diag(), camp_total=n_camps, camp_pages=camp_pages, camp_page=camp_page,
                            kinds=SMS.KINDS, n_optout=n_optout,
                            sample=SMS.render(tpl, SMS.appointment_context("Nguyễn Văn An", tomorrow, "08:30")))
 

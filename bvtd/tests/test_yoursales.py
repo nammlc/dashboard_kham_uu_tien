@@ -287,3 +287,23 @@ class EventPagesAndLock(AppTestCase, Base):
     def _ev(self, eid):
         with SMS.PD._conn() as c:
             return SMS.get_event(c, eid)
+
+
+class AppointmentHistoryPaging(AppTestCase, Base):
+    def setUp(self):
+        AppTestCase.setUp(self); Base.setUp(self)
+        A.app.config.update(SMS_HOTLINE="02373 123 456", SMS_BRANDNAME="BvdkTamDuc", SMS_PROVIDER="sandbox", SMS_ADMIN_EMAILS="t@x.vn")
+        with self.client.session_transaction() as s:
+            s["csrf"] = "tok"; s["last_active"] = time.time()
+
+    def test_reminder_history_is_paginated(self):
+        with SMS.PD._conn() as c:
+            for i in range(35):
+                SMS.create_campaign(c, kind="appointment", name=f"Lần nhắc số {i:02d}", body="Xin chao {ten}", eligible=[], skipped=[], created_by="t")
+        p1 = self.client.get("/sms").get_data(as_text=True)
+        self.assertIn("35 lần · trang 1/3", p1)
+        self.assertIn("Lần nhắc số 34", p1); self.assertNotIn("Lần nhắc số 19", p1)          # mới nhất trước, 15 lần/trang
+        p3 = self.client.get("/sms?trang=3").get_data(as_text=True)
+        self.assertIn("Lần nhắc số 04", p3); self.assertNotIn("Lần nhắc số 20", p3)
+        self.assertIn("trang 3/3", self.client.get("/sms?trang=99").get_data(as_text=True))
+        self.assertIn("?trang=2", p1)
