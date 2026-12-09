@@ -1590,6 +1590,39 @@ def _sms_kick_queue():
     threading.Thread(target=work, daemon=True).start()
 
 
+def _sms_queue_diag():
+    from services import sms as SMS
+    try:
+        return SMS.queue_diagnosis()
+    except Exception as e:                                           # chẩn đoán không được làm hỏng trang
+        app.logger.error(f"sms: lỗi chẩn đoán hàng đợi: {e}")
+        return {"waiting": 0, "reason": None}
+
+
+def _sms_drain_report() -> tuple[str, str]:
+    """Gửi ngay hàng đợi (đồng bộ) và trả (thông báo, loại) — nêu rõ lý do nếu không đi, kể cả lỗi bất ngờ."""
+    from services import sms as SMS
+    try:
+        r = SMS.process_queue(limit=200)
+    except Exception as e:
+        app.logger.exception("sms: lỗi gửi hàng đợi")
+        return f"⚠️ Lỗi khi gửi hàng đợi: {type(e).__name__}: {str(e)[:200]}", "error"
+    if r["sent"] or r["failed"] or r["requeued"]:
+        return f"Đã gửi {r['sent']} · lỗi {r['failed']} · chờ gửi lại {r['requeued']} · còn chờ {r['remaining']}" + (f" — dừng vì: {r['blocked']}" if r["blocked"] else ""), ("success" if r["sent"] else "error")
+    return (f"⚠️ Chưa gửi được: {r['blocked']}" if r["blocked"] else "Không có tin nào đang chờ."), ("error" if r["blocked"] else "success")
+
+
+@app.route("/sms/gui-ngay", methods=["POST"])
+@sms_admin_required
+def sms_drain_now():
+    """Nút «Gửi ngay các tin đang chờ»: chạy hàng đợi tại chỗ và báo đúng lý do nếu chưa đi."""
+    if not _csrf_ok():
+        abort(400)
+    msg, cat = _sms_drain_report()
+    flash(msg, cat)
+    return redirect(url_for("sms_index"))
+
+
 def _sms_recent_campaigns(c, kinds, limit=15):
     """Các lần gửi gần đây thuộc `kinds`, kèm số tin đã gửi / chờ / lỗi / bị loại."""
     from services import patient_db as PD
@@ -1626,7 +1659,7 @@ def sms_index():
     return render_template("sms/index.html", settings=settings, provider=provider, provider_err=provider_err,
                            brand=app.config.get("SMS_BRANDNAME", ""), brand_ok=cfg_ok_brand, brand_msg=brand_msg,
                            hotline=app.config.get("SMS_HOTLINE", ""), quiet=SMS.in_quiet_hours(), sent_today=sent_today,
-                           preview=preview, tomorrow=tomorrow, campaigns=camps,
+                           preview=preview, tomorrow=tomorrow, campaigns=camps, queue=_sms_queue_diag(),
                            kinds=SMS.KINDS, n_optout=n_optout,
                            sample=SMS.render(tpl, SMS.appointment_context("Nguyễn Văn An", tomorrow, "08:30")))
 
@@ -2146,8 +2179,8 @@ def sms_send_test():
     with PD._conn() as c:
         cid, _ = SMS.create_campaign(c, kind="test", name=f"Gửi thử tới {phone}", body=SMS.appointment_template(c),
                                      eligible=[rec], skipped=[], created_by=getattr(current_user, "email", ""))
-    r = SMS.process_queue(limit=5)
-    flash(("✅ Đã gửi thử." if r["sent"] else f"⚠️ Chưa gửi được: {r['blocked'] or 'xem chi tiết chiến dịch'}"), "success" if r["sent"] else "error")
+    msg, cat = _sms_drain_report()
+    flash(("✅ Đã gửi thử. " if cat == "success" else "") + msg, cat)
     return redirect(url_for("sms_campaign", cid=cid))
 
 

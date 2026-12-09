@@ -36,6 +36,13 @@
       <li>{% if hotline %}Hotline ghi trong tin: <b>{{ hotline }}</b>{% else %}Chưa đặt SMS_HOTLINE{% endif %}</li>
       <li>{% if quiet %}Đang trong giờ nghỉ 22:00–07:00 — hệ thống không gửi{% else %}<span class="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1.5 align-middle"></span>Trong giờ được phép gửi{% endif %}</li>
     </ul>
+    {% if queue and queue.waiting %}
+    <div class="mt-3 text-xs rounded-lg border px-3 py-2 {{ 'bg-amber-50 border-amber-200 text-amber-800' if queue.reason else 'bg-slate-50 border-slate-200 text-slate-600' }}">
+      <b>{{ queue.waiting }} tin đang chờ gửi.</b>
+      {% if queue.reason %}Chưa đi vì: {{ queue.reason }}{% else %}Hệ thống sẽ gửi trong ít phút; có thể bấm gửi ngay.{% endif %}
+      <button type="submit" formaction="{{ url_for('sms_drain_now') }}" formmethod="POST" class="block mt-2 border border-slate-300 bg-white text-slate-700 rounded-lg px-3 py-1.5 hover:bg-slate-50">Gửi ngay các tin đang chờ</button>
+    </div>
+    {% endif %}
   </form>
 
   <!-- Xem trước ngày mai -->

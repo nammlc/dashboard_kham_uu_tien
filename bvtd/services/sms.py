@@ -362,12 +362,14 @@ def sent_today(c) -> int:
 def _try_lock(c) -> bool:
     if getattr(c, "is_sqlite", False):
         return True
-    return bool(c.execute("SELECT pg_try_advisory_lock(%s) AS ok", (727276,)).fetchone()["ok"])
+    # Khoá THEO GIAO DỊCH: tự nhả khi giao dịch kết thúc (kể cả lỗi / tiến trình chết) → không thể kẹt "đang có tiến trình khác".
+    # Giao dịch của `lockc` được giữ mở suốt lúc gửi (process_queue dùng `with PD._conn() as lockc`).
+    return bool(c.execute("SELECT pg_try_advisory_xact_lock(%s) AS ok", (727276,)).fetchone()["ok"])
 
 
 def _unlock(c):
-    if not getattr(c, "is_sqlite", False):
-        c.execute("SELECT pg_advisory_unlock(%s)", (727276,))
+    """Không cần làm gì: khoá giao dịch tự nhả khi `with PD._conn()` kết thúc."""
+    return None
 
 
 def process_queue(limit: int = 200, now: datetime | None = None) -> dict:
@@ -455,6 +457,37 @@ def _finish_campaigns(c):
         left = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE campaign_id = %s AND status IN ('queued','sending')", (k["id"],)).fetchone()["n"]
         if left == 0:
             c.execute("UPDATE sms_campaigns SET status = 'done', finished_at = %s WHERE id = %s", (PD._now(), k["id"]))
+
+
+def queue_diagnosis(now: datetime | None = None) -> dict:
+    """Vì sao tin đang chờ chưa đi? Trả về {waiting, reason}. Chỉ ĐỌC, không gửi gì. reason=None → hàng đợi đi được bình thường."""
+    now = now or S.vn_now()
+    with PD._conn() as c:
+        waiting = c.execute("SELECT COUNT(*) AS n FROM sms_messages WHERE status IN ('queued','sending')").fetchone()["n"]
+        if not waiting:
+            return {"waiting": 0, "reason": None}
+        st = get_settings(c)
+        room = int(st["daily_cap"]) - sent_today(c)
+        live = c.execute("SELECT COUNT(*) AS n FROM sms_messages m JOIN sms_campaigns k ON k.id = m.campaign_id "
+                         "WHERE m.status = 'queued' AND k.status = 'queued' AND k.mode = 'live'").fetchone()["n"]
+    reason = None
+    if st["enabled"] != "1":
+        reason = "Công tắc «Bật gửi SMS» đang TẮT — hãy bật rồi lưu cài đặt."
+    elif in_quiet_hours(now):
+        reason = "Đang trong giờ nghỉ (22:00–07:00) — hệ thống không gửi."
+    elif room <= 0:
+        reason = f"Đã đạt hạn mức {st['daily_cap']} tin trong ngày."
+    else:
+        try:
+            prov = get_provider()
+        except RuntimeError as e:
+            return {"waiting": waiting, "reason": str(e)}
+        ok_brand, bmsg = validate_brand(str(cfg("SMS_BRANDNAME", "")))
+        if prov.real and not ok_brand:
+            reason = bmsg
+        elif live and not prov.real:
+            reason = "Có tin của chiến dịch THẬT nhưng SMS_PROVIDER đang là sandbox — các tin này sẽ không đi."
+    return {"waiting": waiting, "reason": reason}
 
 
 def apply_delivery_status(msg_id: str, status: str, error_code=None) -> int:

@@ -146,3 +146,44 @@ class Webhook(AppTestCase, Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Diagnosis(Base):
+    def make(self):
+        rec = {"patient_id": None, "name": "An", "phone": "0912345678", "exam_date": __import__("datetime").date(2026, 11, 18), "exam_time": ""}
+        with SMS.PD._conn() as c:
+            SMS.create_campaign(c, kind="test", name="t", body=SMS.DEFAULT_APPOINTMENT_TEMPLATE, eligible=[rec], skipped=[], created_by="t")
+
+    def test_reasons(self):
+        self.assertEqual(SMS.queue_diagnosis(), {"waiting": 0, "reason": None})
+        self.make()
+        self.assertIn("TẮT", SMS.queue_diagnosis()["reason"])                       # công tắc tắt
+        self.enable()
+        self.assertIsNone(SMS.queue_diagnosis()["reason"])
+        SMS.set_setting("daily_cap", "0", "t")
+        self.assertIn("hạn mức", SMS.queue_diagnosis()["reason"])
+
+    def test_drain_sends_sandbox(self):
+        self.make(); self.enable()
+        self.assertEqual(SMS.process_queue()["sent"], 1)
+        self.assertEqual(SMS.queue_diagnosis()["waiting"], 0)
+
+
+class DrainRoute(AppTestCase, Base):
+    def setUp(self):
+        AppTestCase.setUp(self); Base.setUp(self)
+        A.app.config.update(SMS_HOTLINE="02373 123 456", SMS_BRANDNAME="BvdkTamDuc", SMS_PROVIDER="sandbox", SMS_ADMIN_EMAILS="t@x.vn")
+        with self.client.session_transaction() as s:
+            s["csrf"] = "tok"; s["last_active"] = time.time()
+
+    def test_drain_button_reports_switch_off_then_sends(self):
+        rec = {"patient_id": None, "name": "An", "phone": "0912345678", "exam_date": __import__("datetime").date(2026, 11, 18), "exam_time": ""}
+        with SMS.PD._conn() as c:
+            SMS.create_campaign(c, kind="test", name="t", body=SMS.DEFAULT_APPOINTMENT_TEMPLATE, eligible=[rec], skipped=[], created_by="t")
+        html = self.client.get("/sms").get_data(as_text=True)
+        self.assertIn("1 tin đang chờ gửi", html); self.assertIn("TẮT", html)
+        r = self.client.post("/sms/gui-ngay", data={"csrf": "tok"}, follow_redirects=True)
+        self.assertIn("Công tắc gửi SMS đang TẮT", r.get_data(as_text=True))
+        self.enable()
+        r = self.client.post("/sms/gui-ngay", data={"csrf": "tok"}, follow_redirects=True)
+        self.assertIn("Đã gửi 1", r.get_data(as_text=True))
