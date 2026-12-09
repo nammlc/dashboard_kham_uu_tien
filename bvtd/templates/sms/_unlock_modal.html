@@ -1,0 +1,77 @@
+{# MODAL MỞ KHOÁ ĐỢT. Nhúng: {% include "sms/_unlock_modal.html" %}
+   Mở bằng phần tử có data-unlock-url (+ data-unlock-name); để href=trang mở khoá làm bản dự phòng khi tắt JS. #}
+{% set uctx = sms_unlock_ctx() %}
+<div id="unlock-modal" style="display:none" class="fixed inset-0 z-50 items-start justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="um-title">
+  <div class="fixed inset-0 bg-slate-900/50" data-um-close></div>
+  <div class="relative w-full max-w-md mt-[12vh] bg-white rounded-xl shadow-2xl border border-slate-200 px-6 py-5">
+    <div class="flex items-start gap-3">
+      <span class="text-xl" aria-hidden="true">🔓</span>
+      <div class="flex-1">
+        <h3 id="um-title" class="font-semibold text-slate-800">Mở khoá đợt khám</h3>
+        <p class="text-sm text-slate-600 mt-0.5">Đợt <b id="um-name"></b> đang bị khoá. Nhập <b>mật khẩu</b>{% if uctx.need_otp %} <b>và mã OTP</b>{% endif %} của tài khoản đang đăng nhập để mở.</p>
+      </div>
+      <button type="button" data-um-close class="text-slate-400 hover:text-slate-700 text-xl leading-none" aria-label="Đóng">×</button>
+    </div>
+    {% if uctx.blocked %}
+      <p class="mt-4 text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">{{ uctx.blocked }}</p>
+      <div class="mt-4 flex justify-end gap-2">
+        <a href="{{ url_for('account_page') }}" class="text-sm bg-slate-700 text-white font-semibold rounded-lg px-4 py-2 hover:bg-slate-800">Mở trang Tài khoản</a>
+        <button type="button" data-um-close class="text-sm border border-slate-300 rounded-lg px-4 py-2 hover:bg-slate-50">Đóng</button>
+      </div>
+    {% else %}
+    <form id="um-form" method="POST" autocomplete="off" class="mt-4">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <label for="um-password" class="block text-sm font-semibold text-slate-600 mb-1.5">Mật khẩu</label>
+      <input type="password" id="um-password" name="password" required autocomplete="current-password" class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+      {% if uctx.need_otp %}
+      <label for="um-code" class="block text-sm font-semibold text-slate-600 mt-3 mb-1.5">Mã OTP 6 số hiện tại</label>
+      <input type="text" id="um-code" name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 \-]{6,8}" maxlength="8" placeholder="000 000"
+             class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-center text-xl tracking-[.3em] font-semibold focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+      {% endif %}
+      <p id="um-err" role="alert" class="hidden mt-3 text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-3 py-2"></p>
+      <div class="mt-4 flex justify-end gap-2">
+        <button type="button" data-um-close class="text-sm border border-slate-300 rounded-lg px-4 py-2 hover:bg-slate-50">Huỷ</button>
+        <button type="submit" class="text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg px-4 py-2">Mở khoá</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<script>
+(function () {
+  var m = document.getElementById('unlock-modal'); if (!m) return;
+  var f = document.getElementById('um-form'), err = document.getElementById('um-err'), last = null;
+  function showErr(t) { if (!err) return; err.textContent = t; err.classList.remove('hidden'); }
+  function open(a) {
+    last = a; document.getElementById('um-name').textContent = a.getAttribute('data-unlock-name') || '';
+    if (f) { f.setAttribute('action', a.getAttribute('data-unlock-url')); f.reset(); err.classList.add('hidden'); }
+    m.style.display = 'flex'; document.body.style.overflow = 'hidden';
+    var p = document.getElementById('um-password'); if (p) setTimeout(function () { p.focus(); }, 30);
+  }
+  function close() { m.style.display = 'none'; document.body.style.overflow = ''; if (last) last.focus(); }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-unlock-url]');
+    if (a && !m.contains(a)) { e.preventDefault(); open(a); return; }
+    if (e.target.closest('[data-um-close]')) close();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && m.style.display !== 'none') close(); });
+  if (!f) return;
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var btn = f.querySelector('button[type=submit]'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Đang xác thực…'; err.classList.add('hidden');
+    fetch(f.getAttribute('action'), { method: 'POST', body: new FormData(f), credentials: 'same-origin',
+                      headers: { 'X-Requested-With': 'fetch', 'Accept': 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Phản hồi không hợp lệ từ máy chủ.' }; }); })
+      .then(function (d) {
+        if (d.ok) { location.reload(); return; }                       // trang tải lại sẽ hiện «Đã mở khoá» và đợt đã hết khoá
+        if (d.redirect) { location.href = d.redirect; return; }       // hết phiên đăng nhập
+        showErr(d.message || 'Không mở khoá được.');
+        [].forEach.call(f.querySelectorAll('input[type=password],input[name=code]'), function (i) { i.value = ''; });
+        document.getElementById('um-password').focus();
+      })
+      .catch(function () { showErr('Không kết nối được máy chủ. Vui lòng thử lại.'); })
+      .then(function () { btn.disabled = false; btn.textContent = label; });
+  });
+})();
+</script>

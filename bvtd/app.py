@@ -1654,15 +1654,12 @@ def sms_index():
         settings = SMS.get_settings(c)
         sent_today = SMS.sent_today(c)
         tpl = SMS.appointment_template(c)
-        n_camps = c.execute("SELECT COUNT(*) AS n FROM sms_campaigns WHERE kind IN ('appointment','test')").fetchone()["n"]
-        camp_pages = max(1, -(-n_camps // CAMPAIGNS_PER_PAGE))
-        camp_page = min(max(1, request.args.get("trang", 1, type=int)), camp_pages)
-        camps = _sms_recent_campaigns(c, ("appointment", "test"), CAMPAIGNS_PER_PAGE, (camp_page - 1) * CAMPAIGNS_PER_PAGE)
+        camps = []
         n_optout = c.execute("SELECT COUNT(*) AS n FROM sms_optout").fetchone()["n"]
     return render_template("sms/index.html", settings=settings, provider=provider, provider_err=provider_err,
                            brand=app.config.get("SMS_BRANDNAME", ""), brand_ok=cfg_ok_brand, brand_msg=brand_msg,
                            hotline=app.config.get("SMS_HOTLINE", ""), quiet=SMS.in_quiet_hours(), sent_today=sent_today,
-                           preview=preview, tomorrow=tomorrow, campaigns=camps, queue=_sms_queue_diag(), camp_total=n_camps, camp_pages=camp_pages, camp_page=camp_page,
+                           preview=preview, tomorrow=tomorrow, campaigns=camps, queue=_sms_queue_diag(),
                            kinds=SMS.KINDS, n_optout=n_optout,
                            sample=SMS.render(tpl, SMS.appointment_context("Nguyễn Văn An", tomorrow, "08:30")))
 
@@ -1965,6 +1962,20 @@ def sms_events():
 CAMPAIGNS_PER_PAGE = 15
 
 
+@app.route("/sms/lich-su")
+@sms_admin_required
+def sms_history():
+    """Lịch sử các lần gửi NHẮC LỊCH HẸN KHÁM (gồm cả gửi thử) — trang riêng, phân trang."""
+    from services import patient_db as PD, sms as SMS
+    with PD._conn() as c:
+        total = c.execute("SELECT COUNT(*) AS n FROM sms_campaigns WHERE kind IN ('appointment','test')").fetchone()["n"]
+        pages = max(1, -(-total // CAMPAIGNS_PER_PAGE))
+        page = min(max(1, request.args.get("trang", 1, type=int)), pages)
+        camps = _sms_recent_campaigns(c, ("appointment", "test"), CAMPAIGNS_PER_PAGE, (page - 1) * CAMPAIGNS_PER_PAGE)
+        n_optout = c.execute("SELECT COUNT(*) AS n FROM sms_optout").fetchone()["n"]
+    return render_template("sms/history.html", campaigns=camps, kinds=SMS.KINDS, total=total, pages=pages, page=page, n_optout=n_optout)
+
+
 @app.route("/sms/su-kien/lich-su")
 @sms_admin_required
 def sms_event_history():
@@ -1994,63 +2005,74 @@ def sms_event_lock(eid):
     return redirect(url_for("sms_events", trang=request.form.get("trang", type=int)))
 
 
-@app.route("/sms/su-kien/<int:eid>/mo-khoa", methods=["GET", "POST"])
-@sms_admin_required
-def sms_event_unlock(eid):
-    """Mở khoá đợt: phải nhập ĐÚNG cả mật khẩu của tài khoản đang đăng nhập VÀ mã OTP (2 bước) hiện tại."""
-    from services import patient_db as PD, sms as SMS
-    with PD._conn() as c:
-        ev = SMS.get_event(c, eid)
-    if ev is None:
-        flash("Không tìm thấy đợt khám.", "error")
-        return redirect(url_for("sms_events"))
-    if not ev.get("locked_at"):
-        flash("Đợt này không bị khoá.", "info")
-        return redirect(url_for("sms_events"))
+def _sms_unlock_requirements():
+    """Điều kiện mở khoá của tài khoản đang đăng nhập → (hàng tài khoản, bí mật TOTP | None, lý do không mở được | None)."""
     row = _account_row()
     if not row:
-        return redirect(url_for("sms_events"))
-    email, key = row["email"], app.config["SECRET_KEY"]
-    has_pw = bool(row.get("password_hash"))
+        return None, None, "Không đọc được thông tin tài khoản. Vui lòng đăng nhập lại."
     two_fa = _two_factor_on()
-    secret = TF.decrypt(row.get("totp_secret") or "", key) if two_fa else None
+    secret = TF.decrypt(row.get("totp_secret") or "", app.config["SECRET_KEY"]) if two_fa else None
     blocked = None
-    if not has_pw:
+    if not row.get("password_hash"):
         blocked = "Tài khoản của bạn chưa có mật khẩu (đang đăng nhập bằng Google/liên kết email). Hãy đặt mật khẩu ở trang Tài khoản rồi quay lại mở khoá."
     elif two_fa and not secret:
         blocked = "Tài khoản của bạn chưa thiết lập xác thực 2 bước (OTP). Hãy thiết lập ở trang Tài khoản rồi quay lại mở khoá."
-    def form(**kw):
-        return render_template("sms/event_unlock.html", ev=ev, need_otp=bool(secret), blocked=blocked, **kw)
+    return row, secret, blocked
+
+
+app.jinja_env.globals["sms_unlock_ctx"] = lambda: (lambda r: {"need_otp": bool(r[1]), "blocked": r[2]})(_sms_unlock_requirements())
+
+
+@app.route("/sms/su-kien/<int:eid>/mo-khoa", methods=["GET", "POST"])
+@sms_admin_required
+def sms_event_unlock(eid):
+    """Mở khoá đợt: phải nhập ĐÚNG cả mật khẩu của tài khoản đang đăng nhập VÀ mã OTP (2 bước) hiện tại.
+    Giao diện chính là MODAL (gửi nền bằng fetch → trả JSON, lỗi hiện ngay trong modal); trang này là bản dự phòng khi tắt JS."""
+    from services import patient_db as PD, sms as SMS
+    as_json = request.method == "POST" and _wants_json()
+
+    def done(ok, msg, level, to=None, status=200):
+        if ok or not as_json:
+            flash(msg, level)                                         # thành công: trang tải lại sẽ hiện thông báo
+        if as_json:
+            return jsonify({"ok": ok, "message": msg}), status
+        return redirect(to or url_for("sms_events"))
+
+    with PD._conn() as c:
+        ev = SMS.get_event(c, eid)
+    if ev is None:
+        return done(False, "Không tìm thấy đợt khám.", "error", status=404)
+    if not ev.get("locked_at"):
+        return done(True, "Đợt này không bị khoá.", "info")
+    row, secret, blocked = _sms_unlock_requirements()
+    if not row:
+        return done(False, blocked, "error", status=401)
+    email = row["email"]
+    retry = url_for("sms_event_unlock", eid=eid)
     if request.method == "POST":
         if not _csrf_ok():
-            flash("Phiên làm việc đã hết hạn. Vui lòng thử lại.", "error")
-            return redirect(url_for("sms_event_unlock", eid=eid))
+            return done(False, "Phiên làm việc đã hết hạn. Hãy tải lại trang rồi thử lại.", "error", retry, 400)
         if blocked:
-            return form()
+            return done(False, blocked, "error", retry, 403)
         if _pw_limiter.locked(email) or _otp_limiter.locked(email):
-            flash("Nhập sai quá nhiều lần nên tạm khoá vài phút. Vui lòng thử lại sau.", "error")
-            return redirect(url_for("sms_events"))
+            return done(False, "Nhập sai quá nhiều lần nên tạm khoá vài phút. Vui lòng thử lại sau.", "error", status=429)
         try:
             if not _admins().verify(email, request.form.get("password", "")):      # mật khẩu trước, để mã OTP không bị tiêu khi sai mật khẩu
                 _pw_limiter.fail(email)
                 _log("login_fail", email=email[:120], detail=f"Mở khoá đợt #{eid}: sai mật khẩu")
-                flash("Mật khẩu không đúng.", "error")
-                return redirect(url_for("sms_event_unlock", eid=eid))
+                return done(False, "Mật khẩu không đúng.", "error", retry, 403)
             if secret:
                 step = TF.verify(secret, request.form.get("code"), row.get("totp_last_step") or 0)
                 if step is None or not _admins().use_totp_step(email, step):
                     _otp_limiter.fail(email)
                     _log("login_fail", email=email[:120], detail=f"Mở khoá đợt #{eid}: sai mã OTP")
-                    flash("Mã OTP không đúng hoặc đã dùng rồi. Hãy nhập mã MỚI NHẤT trong ứng dụng.", "error")
-                    return redirect(url_for("sms_event_unlock", eid=eid))
+                    return done(False, "Mã OTP không đúng hoặc đã dùng rồi. Hãy nhập mã MỚI NHẤT trong ứng dụng.", "error", retry, 403)
         except (DB.NotConfigured, DB.DBError):
-            _db_down("Chưa xử lý được do lỗi cơ sở dữ liệu. Vui lòng thử lại sau ít phút.")
-            return redirect(url_for("sms_event_unlock", eid=eid))
+            return done(False, "Chưa xử lý được do lỗi cơ sở dữ liệu. Vui lòng thử lại sau ít phút.", "error", retry, 503)
         SMS.unlock_event(eid)
         _log("sms_event_unlock", email=email, detail=f"Mở khoá đợt khám #{eid}")
-        flash("🔓 Đã mở khoá đợt khám.", "success")
-        return redirect(url_for("sms_events"))
-    return form()
+        return done(True, "🔓 Đã mở khoá đợt khám.", "success")
+    return render_template("sms/event_unlock.html", ev=ev, need_otp=bool(secret), blocked=blocked)
 
 
 @app.route("/sms/su-kien/<int:eid>", methods=["GET", "POST"])

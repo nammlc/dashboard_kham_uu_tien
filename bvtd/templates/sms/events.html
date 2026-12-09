@@ -25,7 +25,7 @@
       <a href="{{ url_for('sms_event', eid=e.id) }}" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 hover:bg-white">Danh bạ</a>
       {% if e.locked_at %}
         <span class="text-xs border border-slate-200 text-slate-300 rounded-lg px-3 py-1.5 cursor-not-allowed" title="Đợt đang khoá">Soạn tin</span>
-        <a href="{{ url_for('sms_event_unlock', eid=e.id) }}" class="text-xs border border-emerald-300 text-emerald-700 rounded-lg px-3 py-1.5 hover:bg-emerald-50">🔓 Mở khoá</a>
+        <a href="{{ url_for('sms_event_unlock', eid=e.id) }}" data-unlock-url="{{ url_for('sms_event_unlock', eid=e.id) }}" data-unlock-name="{{ e.name }}" class="text-xs border border-emerald-300 text-emerald-700 rounded-lg px-3 py-1.5 hover:bg-emerald-50">🔓 Mở khoá</a>
       {% else %}
         <a href="{{ url_for('sms_compose', kind='mobile', event_id=e.id) }}" class="text-xs border border-slate-300 text-slate-700 rounded-lg px-3 py-1.5 hover:bg-slate-50">Soạn tin</a>
         <form method="POST" action="{{ url_for('sms_event_lock', eid=e.id) }}" onsubmit="return confirm('Khoá đợt «{{ e.name|replace("'", "")|e }}»? Sẽ không gửi thêm được cho đến khi mở khoá bằng mật khẩu + OTP.')">
@@ -38,4 +38,5 @@
   </div>
   {{ pager(page, pages, 'sms_events') }}
 </div>
+{% if events|selectattr('locked_at')|list %}{% include "sms/_unlock_modal.html" %}{% endif %}
 {% endblock %}

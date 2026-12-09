@@ -1,6 +1,6 @@
 {# Đầu trang của mục SMS: tiêu đề mục + TAB THẬT (mỗi tab là một trang, luôn hiện ở mọi trang của mục, tab đang mở được tô màu).
    Dùng: {% from "sms/_tabs.html" import tabs %}{{ tabs('appointment', 'overview') }}
-   appointment: overview | compose | template      mobile: new | overview | compose | history | report #}
+   appointment: overview | compose | history | template      mobile: new | overview | compose | history | report #}
 {% from "_ui.html" import ic %}
 {% macro tabs(section, active) -%}
 {% if section == 'mobile' %}
@@ -11,7 +11,7 @@
 {% else %}
   {% set title, desc, icon = 'Nhắc lịch hẹn khám', 'Nhắc bệnh nhân đã có lịch hẹn: tự động 18:30 mỗi ngày hoặc gửi thủ công.', 'message' %}
   {% set items = [('overview', 'Tổng quan & cài đặt', url_for('sms_index')), ('compose', 'Soạn & gửi tin', url_for('sms_compose', kind='appointment')),
-                  ('template', 'Sửa mẫu tin', url_for('sms_template'))] %}
+                  ('history', 'Lịch sử nhắc lịch', url_for('sms_history')), ('template', 'Sửa mẫu tin', url_for('sms_template'))] %}
 {% endif %}
 <div class="mb-5 rounded-xl border {{ 'border-slate-200' if section == 'mobile' else 'border-brand-200' }} bg-white overflow-hidden">
   <div class="flex items-center gap-3 px-4 py-3 border-b {{ 'bg-slate-50 border-slate-100' if section == 'mobile' else 'bg-brand-50 border-brand-100' }}">

@@ -120,6 +120,8 @@ Code: `services/yoursales.py` · tài liệu API: https://docs.yoursales.vn (SMS
 ## Đợt khám lưu động: phân trang, lịch sử, khoá đợt
 - **Các đợt khám** (`/sms/su-kien`) hiện 10 đợt/trang (`?trang=N`). **Lịch sử gửi tin** nằm ở tab riêng (`/sms/su-kien/lich-su`, 15 lần/trang).
 - **Khoá đợt:** nút «🔒 Khoá» ở danh sách đợt hoặc trang đợt (ai trong nhóm quản trị SMS cũng bấm được). Đợt khoá thì: không soạn/gửi thêm được, **tin đang chờ của đợt bị giữ lại** (không gửi), danh bạ vẫn xem được.
-- **Mở khoá:** «🔓 Mở khoá» → nhập **mật khẩu + mã OTP** của tài khoản đang đăng nhập (đúng cả hai mới mở; sai nhiều lần sẽ bị tạm khoá). Tài khoản chưa có mật khẩu hoặc chưa thiết lập 2 bước thì phải thiết lập ở trang Tài khoản trước.
+- **Mở khoá:** bấm «🔓 Mở khoá» → hiện **cửa sổ (modal)** nhập **mật khẩu + mã OTP** của tài khoản đang đăng nhập (đúng cả hai mới mở; sai thì báo lỗi ngay trong cửa sổ, sai nhiều lần sẽ bị tạm khoá). Tắt JS thì dùng trang dự phòng `/sms/su-kien/<id>/mo-khoa`. Tài khoản chưa có mật khẩu hoặc chưa thiết lập 2 bước thì phải thiết lập ở trang Tài khoản trước.
 - Mọi lần khoá/mở khoá được ghi vào Nhật ký truy cập.
 - Cơ sở dữ liệu: thêm cột `sms_events.locked_at`, `locked_by` — tự tạo khi khởi động (`ALTER … IF NOT EXISTS`).
+
+- **Nhắc lịch hẹn khám:** lịch sử các lần gửi nằm ở tab riêng «Lịch sử nhắc lịch» (`/sms/lich-su`, 15 lần/trang), không còn ở trang Tổng quan.

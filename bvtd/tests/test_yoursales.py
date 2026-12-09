@@ -296,14 +296,72 @@ class AppointmentHistoryPaging(AppTestCase, Base):
         with self.client.session_transaction() as s:
             s["csrf"] = "tok"; s["last_active"] = time.time()
 
-    def test_reminder_history_is_paginated(self):
+    def test_reminder_history_is_separate_page_and_paginated(self):
         with SMS.PD._conn() as c:
             for i in range(35):
                 SMS.create_campaign(c, kind="appointment", name=f"Lần nhắc số {i:02d}", body="Xin chao {ten}", eligible=[], skipped=[], created_by="t")
-        p1 = self.client.get("/sms").get_data(as_text=True)
+        home = self.client.get("/sms").get_data(as_text=True)
+        self.assertNotIn("Lần nhắc số 34", home)                                       # trang tổng quan không còn bảng lịch sử
+        self.assertIn("/sms/lich-su", home)                                            # nhưng có tab / liên kết sang trang riêng
+        p1 = self.client.get("/sms/lich-su").get_data(as_text=True)
         self.assertIn("35 lần · trang 1/3", p1)
-        self.assertIn("Lần nhắc số 34", p1); self.assertNotIn("Lần nhắc số 19", p1)          # mới nhất trước, 15 lần/trang
-        p3 = self.client.get("/sms?trang=3").get_data(as_text=True)
+        self.assertIn("Lần nhắc số 34", p1); self.assertNotIn("Lần nhắc số 19", p1)    # mới nhất trước, 15 lần/trang
+        p3 = self.client.get("/sms/lich-su?trang=3").get_data(as_text=True)
         self.assertIn("Lần nhắc số 04", p3); self.assertNotIn("Lần nhắc số 20", p3)
-        self.assertIn("trang 3/3", self.client.get("/sms?trang=99").get_data(as_text=True))
+        self.assertIn("trang 3/3", self.client.get("/sms/lich-su?trang=99").get_data(as_text=True))
         self.assertIn("?trang=2", p1)
+
+
+class UnlockModal(AppTestCase, Base):
+    HDR = {"X-Requested-With": "fetch", "Accept": "application/json"}
+
+    def setUp(self):
+        AppTestCase.setUp(self); Base.setUp(self)
+        A.app.config.update(SMS_HOTLINE="02373 123 456", SMS_BRANDNAME="BvdkTamDuc", SMS_PROVIDER="sandbox", SMS_ADMIN_EMAILS="t@x.vn")
+        with self.client.session_transaction() as s:
+            s["csrf"] = "tok"; s["last_active"] = time.time()
+        self.row = {"email": "t@x.vn", "password_hash": "x", "totp_secret": "enc", "totp_last_step": 0}
+        self.fake = mock.MagicMock()
+        self.fake.verify.side_effect = lambda e, pw: self.row if pw == "dung" else None
+        self.fake.use_totp_step.return_value = True
+        for p in (mock.patch.object(A, "_account_row", lambda: self.row), mock.patch.object(A, "_admins", lambda: self.fake),
+                  mock.patch.object(A.TF, "decrypt", lambda *a, **k: "SECRET")):
+            p.start(); self.addCleanup(p.stop)
+
+    def test_modal_markup_only_when_something_is_locked(self):
+        _mk_event("Đợt mở")
+        self.assertNotIn('id="unlock-modal"', self.client.get("/sms/su-kien").get_data(as_text=True))
+        eid = _mk_event("Đợt khoá", locked=True)
+        html = self.client.get("/sms/su-kien").get_data(as_text=True)
+        self.assertIn('id="unlock-modal"', html)
+        self.assertIn(f'data-unlock-url="/sms/su-kien/{eid}/mo-khoa"', html)
+        self.assertIn('name="password"', html); self.assertIn('name="code"', html)           # cả mật khẩu lẫn OTP
+        self.assertIn('id="unlock-modal"', self.client.get(f"/sms/su-kien/{eid}").get_data(as_text=True))
+
+    def test_modal_json_errors_stay_in_modal_and_success_unlocks(self):
+        eid = _mk_event("Đợt J", locked=True); url = f"/sms/su-kien/{eid}/mo-khoa"
+        with mock.patch.object(A.TF, "verify", return_value=7):
+            r = self.client.post(url, data={"csrf": "tok", "password": "sai", "code": "123456"}, headers=self.HDR)
+            self.assertEqual((r.status_code, r.get_json()["ok"]), (403, False)); self.assertIn("Mật khẩu", r.get_json()["message"])
+            self.fake.use_totp_step.assert_not_called()
+        with mock.patch.object(A.TF, "verify", return_value=None):
+            r = self.client.post(url, data={"csrf": "tok", "password": "dung", "code": "000000"}, headers=self.HDR)
+            self.assertFalse(r.get_json()["ok"]); self.assertIn("OTP", r.get_json()["message"])
+        self.assertIsNotNone(self._ev(eid)["locked_at"])
+        with mock.patch.object(A.TF, "verify", return_value=7):
+            r = self.client.post(url, data={"csrf": "tok", "password": "dung", "code": "123456"}, headers=self.HDR)
+        self.assertEqual((r.status_code, r.get_json()["ok"]), (200, True))
+        self.assertIsNone(self._ev(eid)["locked_at"])
+        self.assertIn("Đã mở khoá", self.client.get("/sms/su-kien").get_data(as_text=True))   # thông báo hiện sau khi tải lại
+
+    def test_modal_shows_reason_when_account_cannot_unlock(self):
+        eid = _mk_event("Đợt K", locked=True)
+        self.row.update(password_hash="")
+        html = self.client.get("/sms/su-kien").get_data(as_text=True)
+        self.assertIn("chưa có mật khẩu", html); self.assertNotIn('id="um-form"', html)
+        r = self.client.post(f"/sms/su-kien/{eid}/mo-khoa", data={"csrf": "tok", "password": "", "code": ""}, headers=self.HDR)
+        self.assertEqual(r.status_code, 403); self.assertIsNotNone(self._ev(eid)["locked_at"])
+
+    def _ev(self, eid):
+        with SMS.PD._conn() as c:
+            return SMS.get_event(c, eid)

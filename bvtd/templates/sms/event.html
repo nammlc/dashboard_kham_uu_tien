@@ -9,7 +9,7 @@
   <a href="{{ url_for('sms_events') }}" class="text-brand-600 hover:underline">← Các đợt khám lưu động</a>
   <span class="text-slate-500">{{ audiences.get(ev.audience, ev.audience) }} · {{ ev.event_date.strftime('%d/%m/%Y') }}{% if ev.event_time %} lúc {{ ev.event_time }}{% endif %} · {{ ev.location }}</span>
   {% if ev.locked_at %}
-  <a href="{{ url_for('sms_event_unlock', eid=ev.id) }}" class="ml-auto border border-emerald-300 text-emerald-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-emerald-50">🔓 Mở khoá đợt này</a>
+  <a href="{{ url_for('sms_event_unlock', eid=ev.id) }}" data-unlock-url="{{ url_for('sms_event_unlock', eid=ev.id) }}" data-unlock-name="{{ ev.name }}" class="ml-auto border border-emerald-300 text-emerald-700 text-sm font-semibold px-4 py-2 rounded-lg hover:bg-emerald-50">🔓 Mở khoá đợt này</a>
   {% else %}
   <form method="POST" action="{{ url_for('sms_event_lock', eid=ev.id) }}" class="ml-auto" onsubmit="return confirm('Khoá đợt này? Sẽ không gửi thêm được cho đến khi mở khoá bằng mật khẩu + OTP.')">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
@@ -133,4 +133,5 @@
     </div>
   </div>
 </div>
+{% if ev.locked_at %}{% include "sms/_unlock_modal.html" %}{% endif %}
 {% endblock %}
