@@ -97,12 +97,16 @@ def _log(event, *, email="", detail="", status=None):
         app.logger.warning("không ghi được nhật ký truy cập", exc_info=True)
 
 
+ROLE_ADMIN, ROLE_VIEWER = ADM.ROLE_ADMIN, ADM.ROLE_VIEWER
+
+
 class User(UserMixin):
-    def __init__(self, email: str, name: str, picture: str = ""):
+    def __init__(self, email: str, name: str, picture: str = "", role: str = ROLE_ADMIN):
         self.id      = email
         self.email   = email
         self.name    = name
         self.picture = picture
+        self.role    = role or ROLE_ADMIN
 
 @login_manager.user_loader
 def load_user(user_id: str):
@@ -122,7 +126,7 @@ def load_user(user_id: str):
         session["pwv"] = fp
     elif not hmac.compare_digest(str(have), fp):
         return None
-    return User(row["email"], row["name"] or row["email"].split("@")[0], row["picture"])
+    return User(row["email"], row["name"] or row["email"].split("@")[0], row["picture"], row.get("role") or ROLE_ADMIN)
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -221,6 +225,46 @@ def session_status():
     return jsonify({"active": True, "remaining": max(0, int(remaining))})
 
 
+# ── PHÂN QUYỀN ──────────────────────────────────────────────────────────────────────────────────────────────────
+# Tài khoản CHỈ-XEM (role = viewer) chỉ vào được ĐÚNG các trang dưới đây. Mọi đường dẫn khác — kể cả trang được thêm sau này —
+# mặc định bị chặn (danh sách cho phép, không phải danh sách cấm → quên khai báo thì an toàn, không bị lọt quyền).
+# Cố ý KHÔNG cho: sửa/xoá/thêm bệnh nhân, đổi trạng thái, nhập lịch, đối chiếu, SMS, nhật ký, quản lý tài khoản,
+# xuất CSV, xem lịch sử thay đổi bệnh nhân, tổng quan và lịch khám 3 ngày.
+VIEWER_ENDPOINTS = frozenset({
+    "patients", "report", "report_detail",                       # xem danh sách bệnh nhân + báo cáo
+    "logout", "login", "keepalive", "session_status",            # phiên đăng nhập
+    "static", "favicon", "robots_txt", "sitemap_xml", "register_page", "register_done",   # tài nguyên / trang công khai
+})
+
+
+def _is_admin() -> bool:
+    return getattr(current_user, "role", ROLE_ADMIN) == ROLE_ADMIN     # thiếu thông tin vai trò → coi là admin (tài khoản cũ); vai trò lạ → bị hạn chế
+
+
+def _home_url(role=None) -> str:
+    role = role if role is not None else getattr(current_user, "role", ROLE_ADMIN)
+    return url_for("dashboard") if role == ROLE_ADMIN else url_for("patients")
+
+
+@app.before_request
+def _enforce_viewer_role():
+    ep = request.endpoint
+    if ep is None or not getattr(current_user, "is_authenticated", False) or _is_admin():
+        return None
+    if ep in VIEWER_ENDPOINTS:
+        return None
+    if ep == "dashboard":                                       # trang chủ cũ / dấu trang → thẳng danh sách bệnh nhân, không báo lỗi
+        return redirect(url_for("patients"))
+    _log("forbidden", email=getattr(current_user, "email", ""), detail=f"Chỉ-xem bị chặn: {request.method} {request.path}", status=403)
+    msg = "Tài khoản của bạn chỉ được xem Báo cáo và Danh sách bệnh nhân."
+    if _wants_json():
+        return jsonify({"ok": False, "level": "error", "message": msg}), 403
+    if request.method != "GET":
+        abort(403)
+    flash(msg, "error")
+    return redirect(url_for("patients"))
+
+
 @app.route("/api/keepalive", methods=["POST"])
 def keepalive():
     """Người dùng vẫn đang thao tác trên trang (không gọi máy chủ) → gia hạn phiên (before_request đã làm mới mốc)."""
@@ -293,6 +337,94 @@ def page_window(page: int, total_pages: int, around: int = 2) -> list:
     return out
 
 
+# ════════════════════════════════════════════════════════════════════════════════
+# QUẢN LÝ TÀI KHOẢN CHỈ-XEM (chỉ admin; tài khoản chỉ-xem bị _enforce_viewer_role chặn ở mọi trang này)
+# ════════════════════════════════════════════════════════════════════════════════
+def _fmt_login(ts) -> str:
+    return ACL.fmt_time(ts) if ts else "Chưa đăng nhập"
+
+
+def _users_page(errors=None, form=None, status=200):
+    try:
+        users = _admins().list_viewers()
+    except (DB.NotConfigured, DB.DBError):
+        _db_down()
+        users = []
+    return render_template("dashboard/users.html", users=users, errors=errors or [], form=form or {}, fmt_login=_fmt_login), status
+
+
+@app.route("/quan-ly/tai-khoan")
+@login_required
+def users_page():
+    if not _is_admin():
+        abort(403)
+    return _users_page()
+
+
+@app.route("/quan-ly/tai-khoan/them", methods=["POST"])
+@login_required
+def user_create():
+    if not _is_admin():
+        abort(403)
+    if not _csrf_ok():
+        abort(400)
+    username = request.form.get("username", "").strip().lower()
+    name = request.form.get("name", "").strip()
+    password = request.form.get("password", "")
+    errors = []
+    try:
+        if not _admins().add_viewer(username, name, password):
+            errors.append(f"Tên đăng nhập «{username}» đã tồn tại.")
+    except ValueError as e:
+        errors.append(str(e))
+    except (DB.NotConfigured, DB.DBError):
+        app.logger.exception("lỗi cơ sở dữ liệu khi tạo tài khoản chỉ-xem")
+        errors.append("Chưa lưu được do lỗi cơ sở dữ liệu. Vui lòng thử lại sau.")
+    if errors:
+        return _users_page(errors, {"username": username, "name": name})
+    _log("user_create", email=getattr(current_user, "email", ""), detail=f"Tạo tài khoản chỉ-xem «{username}»")
+    flash(f"✅ Đã tạo tài khoản «{username}». Hãy đưa tên đăng nhập và mật khẩu cho người dùng.", "success")
+    return redirect(url_for("users_page"))
+
+
+@app.route("/quan-ly/tai-khoan/<username>/sua", methods=["GET", "POST"])
+@login_required
+def user_edit(username):
+    """Sửa họ tên, đặt lại mật khẩu (để trống = giữ nguyên), bật/tắt đăng nhập. Chỉ áp dụng cho tài khoản chỉ-xem."""
+    if not _is_admin():
+        abort(403)
+    try:
+        row = _admins().get_viewer(username)
+    except (DB.NotConfigured, DB.DBError):
+        _db_down()
+        return redirect(url_for("users_page"))
+    if not row:
+        flash("Không tìm thấy tài khoản chỉ-xem này.", "error")
+        return redirect(url_for("users_page"))
+    errors, form = [], {"name": row["name"], "active": bool(row["is_active"])}
+    if request.method == "POST":
+        if not _csrf_ok():
+            abort(400)
+        name = request.form.get("name", "").strip()
+        password = request.form.get("password", "")
+        active = request.form.get("active") == "1"
+        form = {"name": name, "active": active}
+        try:
+            _admins().update_viewer(row["email"], name=name, password=password or None, active=active)
+        except ValueError as e:
+            errors.append(str(e))
+        except (DB.NotConfigured, DB.DBError):
+            app.logger.exception("lỗi cơ sở dữ liệu khi sửa tài khoản chỉ-xem")
+            errors.append("Chưa lưu được do lỗi cơ sở dữ liệu. Vui lòng thử lại sau.")
+        if not errors:
+            changes = [t for t, c in (("họ tên", name != row["name"]), ("đặt lại mật khẩu", bool(password)),
+                                      ("bật đăng nhập" if active else "tắt đăng nhập", active != bool(row["is_active"]))) if c]
+            _log("user_edit", email=getattr(current_user, "email", ""), detail=f"Sửa «{row['email']}»: {', '.join(changes) or 'không đổi'}")
+            flash(f"✅ Đã lưu tài khoản «{row['email']}».", "success")
+            return redirect(url_for("users_page"))
+    return render_template("dashboard/user_edit.html", u=row, errors=errors, form=form, fmt_login=_fmt_login)
+
+
 @app.route("/nhat-ky")
 @login_required
 def access_log():
@@ -336,11 +468,17 @@ def access_log():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("dashboard"))
+        return redirect(_home_url())
 
     if request.method == "POST":
-        email    = request.form.get("email", "").strip().lower()
+        email    = request.form.get("email", "").strip().lower()[:120]       # email (admin) HOẶC tên đăng nhập (chỉ-xem)
         password = request.form.get("password", "")
+
+        ip, lkey = _client_ip(), f"{_client_ip()}|{email}"
+        if _login_limiter.locked(lkey) or _login_ip_limiter.locked(ip):      # chặn dò mật khẩu (tài khoản chỉ-xem không có OTP)
+            _log("login_fail", email=email, detail="Đăng nhập: tạm khoá do nhập sai nhiều lần")
+            flash("Nhập sai quá nhiều lần nên tạm khoá vài phút. Vui lòng thử lại sau.", "error")
+            return render_template("auth/login.html", expired=False), 429
 
         try:
             row = _admins().verify(email, password)         # mật khẩu so với bản băm trong bảng admin_users
@@ -352,11 +490,15 @@ def login():
             flash("Hệ thống chưa kết nối được cơ sở dữ liệu tài khoản. Vui lòng thử lại sau.", "error")
             return render_template("auth/login.html", expired=False)
 
-        if row:                                             # đúng mật khẩu → còn bước nhập mã OTP (nếu bật) rồi mới đăng nhập
-            return _begin_second_factor(row, "Email + mật khẩu", _safe_next(request.args.get("next")))
+        if row:
+            _login_limiter.reset(lkey)
+            if (row.get("role") or ROLE_ADMIN) != ROLE_ADMIN:    # chỉ-xem: tên đăng nhập + mật khẩu là đủ (không OTP, không email)
+                return _finish_login(row, "Tên đăng nhập + mật khẩu", _safe_next(request.args.get("next")))
+            return _begin_second_factor(row, "Email + mật khẩu", _safe_next(request.args.get("next")))   # admin: còn bước OTP (nếu bật)
         else:
+            _login_limiter.fail(lkey); _login_ip_limiter.fail(ip)
             _log("login_fail", email=email[:120], detail="Sai email / mật khẩu hoặc tài khoản bị tắt")
-            flash("Email hoặc mật khẩu không đúng.", "error")
+            flash("Tên đăng nhập / email hoặc mật khẩu không đúng.", "error")
 
     return render_template("auth/login.html", expired=bool(request.args.get("expired")))
 
@@ -441,6 +583,8 @@ def google_callback():
 # Chỉ khi nhập đúng mã (hoặc đúng mã lúc thiết lập lần đầu) mới login_user().
 OTP_PENDING_SECONDS = 300      # từ lúc qua bước 1 đến lúc phải nhập xong mã
 OTP_MAX_TRIES       = 5        # sai quá số lần này trong 1 lượt đăng nhập → phải đăng nhập lại từ đầu
+_login_limiter      = TF.FailLimiter(limit=8, window=900)         # 8 lần sai mật khẩu / 15 phút / (IP + tên đăng nhập) → tạm khoá (khoá theo IP nên người lạ không khoá được tài khoản thật)
+_login_ip_limiter   = TF.FailLimiter(limit=40, window=900)        # 40 lần sai / 15 phút / IP (dò nhiều tài khoản)
 _otp_limiter        = TF.FailLimiter(limit=10, window=900)        # 10 lần sai / 15 phút / email → tạm khoá
 
 
@@ -452,7 +596,7 @@ def _finish_login(row, method: str, nxt: str = "", profile: dict | None = None, 
     """Đăng nhập thật sự (đã qua MỌI bước xác thực).
     proof=True: bước 1 là Google / liên kết email (đã chứng minh danh tính không cần mật khẩu) → được đặt mật khẩu mới
     mà không phải nhập mật khẩu cũ (dành cho người quên mật khẩu)."""
-    login_user(User(row["email"], row["name"] or row["email"].split("@")[0], row["picture"]), remember=False)   # không "ghi nhớ"
+    login_user(User(row["email"], row["name"] or row["email"].split("@")[0], row["picture"], row.get("role") or ROLE_ADMIN), remember=False)   # không "ghi nhớ"
     session["last_active"] = time.time()
     session["pwv"] = TK.fingerprint(row.get("password_hash"))
     session["identity_proof"] = bool(proof)
@@ -464,7 +608,7 @@ def _finish_login(row, method: str, nxt: str = "", profile: dict | None = None, 
     except Exception:                                            # noqa: BLE001 — chỉ là ghi giờ đăng nhập, không được chặn người dùng
         app.logger.warning("không ghi được last_login_at", exc_info=True)
     _log("login_ok", email=row["email"], detail=method)
-    return redirect(nxt or url_for("dashboard"))
+    return redirect(nxt or _home_url(row.get("role") or ROLE_ADMIN))
 
 
 def _begin_second_factor(row, method: str, nxt: str = "", profile: dict | None = None, proof: bool = False):
@@ -721,7 +865,7 @@ def _forgot_by_email(email: str):
     except (DB.NotConfigured, DB.DBError):
         _db_down()
         return redirect(url_for("forgot_password"))
-    if row and row.get("password_hash"):                         # tài khoản "chỉ Google" không có mật khẩu để đặt lại
+    if row and row.get("password_hash") and (row.get("role") or ROLE_ADMIN) == ROLE_ADMIN:   # "chỉ Google" không có mật khẩu; chỉ-xem không có email (nhờ admin đặt lại)
         token = TK.make(app.config["SECRET_KEY"], TK.PASSWORD_RESET, email, row["password_hash"])
         _send_mail_async(email, "Đặt lại mật khẩu — BVĐK Tâm Đức Cầu Quan",
                          f"Xin chào {row['name'] or email},\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu trang quản trị.\n"
@@ -1493,6 +1637,19 @@ def patient_new():
                            pid=None, version=None, patient=None, **_form_choices())
 
 
+def _back_to_patients() -> str:
+    """Nơi quay về sau khi sửa bệnh nhân: đúng trang danh sách (giữ bộ lọc / số trang) mà người dùng bấm «Sửa» từ đó.
+    Chỉ nhận đường dẫn nội bộ tới /benh-nhan (chống chuyển hướng ra ngoài); không hợp lệ → danh sách mặc định."""
+    import re
+    from urllib.parse import urlsplit
+    nxt = (request.values.get("next") or "").strip()
+    if nxt.startswith("/benh-nhan") and not nxt.startswith("//") and not re.search(r"[\\\r\n]", nxt):
+        u = urlsplit(nxt)
+        if not u.scheme and not u.netloc and u.path == "/benh-nhan":
+            return nxt
+    return url_for("patients")
+
+
 @app.route("/benh-nhan/<int:pid>/sua", methods=["GET", "POST"])
 @login_required
 def patient_edit(pid):
@@ -1505,6 +1662,7 @@ def patient_edit(pid):
         flash("Không tìm thấy bệnh nhân (có thể đã bị xoá).", "error")
         return redirect(url_for("patients"))
     vals, errors, dups, version = _patient_to_form(p), [], [], p["version"]
+    back = _back_to_patients()
     if request.method == "POST":
         if not _csrf_ok():
             abort(400)
@@ -1516,14 +1674,14 @@ def patient_edit(pid):
         try:
             changes = PD.update_patient(pid, vals, version)
             flash("✅ Đã lưu thay đổi." if changes else "Không có gì thay đổi.", "success")
-            return redirect(url_for("patient_edit", pid=pid))
+            return redirect(back)                                       # lưu xong → về danh sách bệnh nhân (đúng trang/bộ lọc cũ)
         except PD.Conflict as e:
             flash(str(e), "error")
-            return redirect(url_for("patient_edit", pid=pid))
+            return redirect(url_for("patient_edit", pid=pid, next=back))   # xung đột phiên bản: ở lại form để xem dữ liệu mới
         except PD.Invalid as e:
             errors = [str(e)]
     return render_template("dashboard/patient_form.html", mode="edit", vals=vals, errors=errors, dups=dups,
-                           pid=pid, version=version, patient=p, **_form_choices())
+                           pid=pid, version=version, patient=p, back=back, **_form_choices())
 
 
 @app.route("/benh-nhan/<int:pid>/lich-su")
@@ -3275,6 +3433,7 @@ def inject_globals():
         "import_version": IMPORT_VERSION,
         "current_user": current_user,
         "storage_pg":   __import__("services.sheets", fromlist=["USE_POSTGRES"]).USE_POSTGRES,
+        "is_viewer":    not _is_admin(),
         "sms_admin":    __import__("services.sms", fromlist=["is_sms_admin"]).is_sms_admin(getattr(current_user, "email", "")),
         "today_str":    _vn_weekday_date(datetime.now()),
     }

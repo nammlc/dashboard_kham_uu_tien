@@ -373,11 +373,13 @@ def parse_minh_lo_visit_log(file_bytes: bytes):
                 return ""
             return str(row_vals[i]).strip()
 
-        data_rows, n_bad_date = [], 0
+        data_rows, n_bad_date, n_no_name = [], 0, 0
         for r in range(header_row_idx + 1, max_row + 1):
             row_vals = get_row(r)
             ho_ten = cv(row_vals, "ho_ten")
             if not ho_ten or not re.search(r"[^\W\d_]", ho_ten, re.UNICODE):
+                if ho_ten:
+                    n_no_name += 1           # ô «Họ tên» có giá trị nhưng toàn SỐ (HIS xuất thiếu tên) → đếm để báo rõ
                 continue                     # bỏ dòng trống / không phải bệnh nhân
             ngay_sinh, _ = parse_minhlo_date(cv(row_vals, "ngay_sinh"))
             ngay_dk, dk_ok = parse_minhlo_date(cv(row_vals, "ngay_dk"))
@@ -395,9 +397,15 @@ def parse_minh_lo_visit_log(file_bytes: bytes):
                 "SỐ ĐIỆN THOẠI": fix_phone(cv(row_vals, "dt")),
                 "CHẨN ĐOÁN": cv(row_vals, "chan_doan"), "SỐ BHYT": cv(row_vals, "bhyt"),
             })
-        warn = (f"⚠️ {n_bad_date} dòng trong file không đọc được NGÀY ĐK (định dạng lạ) — "
-                f"những dòng này sẽ KHÔNG đối chiếu được, cần kiểm tra thủ công."
-                if n_bad_date else None)
-        return data_rows, None, warn
+        if not data_rows and n_no_name:
+            return [], (f"File có {n_no_name} dòng bệnh nhân nhưng cột «Họ tên» chỉ chứa SỐ (thường trùng cột Mã KCB), "
+                        f"không có tên nên không thể đối chiếu. Hãy xuất lại báo cáo từ Minh Lộ (bảo đảm hiện đúng cột Họ tên) rồi tải lên."), None
+        warns = []
+        if n_bad_date:
+            warns.append(f"⚠️ {n_bad_date} dòng trong file không đọc được NGÀY ĐK (định dạng lạ) — "
+                         f"những dòng này sẽ KHÔNG đối chiếu được, cần kiểm tra thủ công.")
+        if n_no_name:
+            warns.append(f"⚠️ {n_no_name} dòng bị bỏ qua vì cột «Họ tên» chỉ có số, không có tên.")
+        return data_rows, None, " ".join(warns) or None
     except Exception as e:
         return [], f"Lỗi đọc file: {type(e).__name__}: {e}", None

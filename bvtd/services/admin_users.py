@@ -18,6 +18,13 @@ from . import db
 _DUMMY_HASH = generate_password_hash("khong-ton-tai")
 
 
+ROLE_ADMIN = "admin"        # toàn quyền (đăng nhập bằng email + mật khẩu + OTP / Google như trước)
+ROLE_VIEWER = "viewer"      # chỉ xem Báo cáo + Danh sách bệnh nhân; đăng nhập chỉ cần tên đăng nhập + mật khẩu
+
+# Tên đăng nhập của tài khoản chỉ-xem: KHÔNG chứa "@" nên không bao giờ trùng email của admin (Google/email đều có "@").
+_USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,29}$")
+
+
 def norm_email(e) -> str:
     return str(e or "").strip().lower()
 
@@ -29,6 +36,14 @@ def _check_password_rules(password: str):
 
 check_password_rules = _check_password_rules                  # dùng ở nơi cần kiểm tra TRƯỚC khi ghi (vd. trước khi tiêu thụ mã OTP)
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def check_username(username) -> str:
+    u = norm_email(username)
+    if not _USERNAME_RE.fullmatch(u):
+        raise ValueError("Tên đăng nhập gồm 3–30 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang "
+                         "(không có dấu cách, không có @).")
+    return u
 
 
 def check_email(email: str) -> str:
@@ -67,9 +82,16 @@ class AdminUsers:
         return u if u and u["is_active"] else None
 
     def list(self):
-        return self._all("SELECT id, email, name, is_active, created_at, last_login_at, "
+        return self._all("SELECT id, email, name, is_active, created_at, last_login_at, role, "
                          "(password_hash <> '') AS has_password, (totp_secret <> '') AS has_totp "
                          "FROM admin_users ORDER BY email")
+
+    def list_viewers(self):
+        return self._all("SELECT id, email, name, is_active, created_at, last_login_at FROM admin_users "
+                         "WHERE role = 'viewer' ORDER BY email")
+
+    def get_viewer(self, username):
+        return self._one("SELECT * FROM admin_users WHERE email = %s AND role = 'viewer'", (norm_email(username),))
 
     # ── ghi ────────────────────────────────────────────────────────────────
     def add(self, email, password="", name=""):
@@ -82,6 +104,32 @@ class AdminUsers:
         return self._write(
             "INSERT INTO admin_users (email, name, password_hash) VALUES (%s,%s,%s) ON CONFLICT (email) DO NOTHING",
             (email, name or email.split("@")[0], generate_password_hash(password) if password else "")) > 0
+
+    def add_viewer(self, username, name, password) -> bool:
+        """Tạo tài khoản CHỈ-XEM. Trả False nếu tên đăng nhập đã tồn tại. Sai định dạng → ValueError."""
+        username = check_username(username)
+        name = str(name or "").strip()[:120] or username
+        _check_password_rules(password)
+        return self._write("INSERT INTO admin_users (email, name, password_hash, role) VALUES (%s,%s,%s,'viewer') "
+                           "ON CONFLICT (email) DO NOTHING", (username, name, generate_password_hash(password))) > 0
+
+    def update_viewer(self, username, *, name=None, password=None, active=None) -> bool:
+        """Sửa họ tên / đặt lại mật khẩu / bật-tắt. CHỈ tác động tới tài khoản role='viewer' — không bao giờ đụng tới admin."""
+        sets, args = [], []
+        if name is not None:
+            name = str(name).strip()[:120]
+            if not name:
+                raise ValueError("Họ tên không được để trống.")
+            sets.append("name = %s"); args.append(name)
+        if password:
+            _check_password_rules(password)
+            sets.append("password_hash = %s"); args.append(generate_password_hash(password))
+        if active is not None:
+            sets.append("is_active = %s"); args.append(bool(active))
+        if not sets:
+            return False
+        return self._write(f"UPDATE admin_users SET {', '.join(sets)} WHERE email = %s AND role = 'viewer'",
+                           (*args, norm_email(username))) > 0
 
     def set_password(self, email, password) -> bool:
         _check_password_rules(password)

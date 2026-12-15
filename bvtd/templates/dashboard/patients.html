@@ -3,7 +3,7 @@
 {% block page_title %}Bệnh nhân{% endblock %}
 
 {% block content %}
-{% if storage_pg %}
+{% if storage_pg and not is_viewer %}
 <div class="mb-4 flex justify-end">
   <a href="{{ url_for('patient_new') }}" class="inline-flex items-center gap-2 bg-navy text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-navy-2 active:scale-[.98] transition">Thêm bệnh nhân</a>
 </div>
@@ -62,7 +62,7 @@
           <th class="px-3 py-3 text-left">Địa chỉ</th>
           <th class="px-3 py-3 text-left">Nguồn</th>
           <th class="px-3 py-3 text-left">Trạng thái</th>
-          {% if storage_pg %}<th class="px-3 py-3"></th>{% endif %}
+          {% if storage_pg and not is_viewer %}<th class="px-3 py-3"></th>{% endif %}
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100">
@@ -94,8 +94,8 @@
               <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-amber-700"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Chờ</span>
             {% endif %}
           </td>
-          {% if storage_pg %}<td class="px-3 py-3 whitespace-nowrap text-xs">
-            <a href="{{ url_for('patient_edit', pid=r['_id']) }}" class="text-brand-600 hover:underline font-semibold">Sửa</a>
+          {% if storage_pg and not is_viewer %}<td class="px-3 py-3 whitespace-nowrap text-xs">
+            <a href="{{ url_for('patient_edit', pid=r['_id'], next=request.full_path.rstrip('?')) }}" class="text-brand-600 hover:underline font-semibold">Sửa</a>
             <a href="{{ url_for('patient_history', pid=r['_id']) }}" class="inline-flex align-middle text-slate-400 hover:text-slate-700 ml-2" title="Lịch sử thay đổi" aria-label="Lịch sử thay đổi"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></a>
           </td>{% endif %}
         </tr>

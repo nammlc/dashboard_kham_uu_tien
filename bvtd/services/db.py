@@ -29,13 +29,15 @@ CREATE TABLE IF NOT EXISTS admin_users (
     picture       TEXT        NOT NULL DEFAULT '',
     is_active     BOOLEAN     NOT NULL DEFAULT TRUE,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_login_at TIMESTAMPTZ
+    last_login_at TIMESTAMPTZ,
+    role          TEXT        NOT NULL DEFAULT 'admin'         -- 'admin' = toàn quyền; 'viewer' = chỉ xem báo cáo + danh sách bệnh nhân
 );
 
 -- Xác thực 2 bước (TOTP). Chạy lại nhiều lần không sao (IF NOT EXISTS).
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_secret     TEXT        NOT NULL DEFAULT '';   -- mã bí mật đã MÃ HOÁ; rỗng = chưa thiết lập
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_enabled_at TIMESTAMPTZ;                       -- thời điểm thiết lập 2 bước
 ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS totp_last_step  BIGINT      NOT NULL DEFAULT 0;    -- bước thời gian của mã đã dùng gần nhất (chống dùng lại)
+ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS role           TEXT        NOT NULL DEFAULT 'admin';   -- tài khoản cũ mặc định là admin (không ai bị hạ quyền)
 
 CREATE TABLE IF NOT EXISTS access_log (
     id     BIGSERIAL   PRIMARY KEY,

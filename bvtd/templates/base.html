@@ -77,13 +77,14 @@
     <!-- Nav -->
     <div class="flex-1 py-3 overflow-y-auto sb-scroll">
       <p class="px-5 pt-1 pb-1.5 text-xs text-white/50">Chính</p>
-      {{ nav_link(url_for('dashboard'), 'chart', 'Tổng quan', request.endpoint == 'dashboard') }}
+      {% if not is_viewer %}{{ nav_link(url_for('dashboard'), 'chart', 'Tổng quan', request.endpoint == 'dashboard') }}{% endif %}
       {{ nav_link(url_for('patients'), 'user', 'Bệnh nhân', request.endpoint == 'patients') }}
-      {{ nav_link(url_for('upcoming'), 'calendar', 'Lịch khám 3 ngày', request.endpoint == 'upcoming') }}
+      {% if not is_viewer %}{{ nav_link(url_for('upcoming'), 'calendar', 'Lịch khám 3 ngày', request.endpoint == 'upcoming') }}{% endif %}
 
       <p class="px-5 pt-5 pb-1.5 text-xs text-white/50">Phân tích</p>
       {{ nav_link(url_for('report'), 'trend', 'Báo cáo', request.endpoint == 'report') }}
 
+      {% if not is_viewer %}
       <p class="px-5 pt-5 pb-1.5 text-xs text-white/50">Dữ liệu</p>
       {{ nav_link(url_for('import_excel'), 'download', 'Nhập lịch hẹn', request.endpoint == 'import_excel') }}
       {{ nav_link(url_for('reconcile_page'), 'check', 'Đối chiếu tái khám', request.endpoint == 'reconcile_page') }}
@@ -98,6 +99,8 @@
 
       <p class="px-5 pt-5 pb-1.5 text-xs text-white/50">Hệ thống</p>
       {{ nav_link(url_for('access_log'), 'shield', 'Nhật ký truy cập', request.endpoint == 'access_log') }}
+      {{ nav_link(url_for('users_page'), 'user', 'Quản lý tài khoản', request.endpoint in ('users_page', 'user_edit', 'user_create')) }}
+      {% endif %}
     </div>
 
     <!-- User info + dropdown -->
@@ -110,10 +113,10 @@
           <p class="text-xs font-semibold text-slate-800 truncate">{{ current_user.name }}</p>
           <p class="text-xs text-slate-400 truncate">{{ current_user.email }}</p>
         </div>
-        <a href="{{ url_for('account_page') }}" role="menuitem"
+        {% if not is_viewer %}<a href="{{ url_for('account_page') }}" role="menuitem"
            class="w-full flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
           {{ ic('settings', 16) }} Tài khoản &amp; bảo mật
-        </a>
+        </a>{% endif %}
         <button type="button" id="logout-open" role="menuitem"
                 class="w-full flex items-center gap-2 px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 transition-colors">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

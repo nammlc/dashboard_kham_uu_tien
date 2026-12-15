@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Sửa tài khoản {{ u.email }}{% endblock %}
+{% block page_title %}Sửa tài khoản chỉ-xem{% endblock %}
+
+{% block content %}
+{% if errors %}
+<div class="mb-4 max-w-lg text-sm bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3" role="alert">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div>
+{% endif %}
+<form method="POST" autocomplete="off" class="max-w-lg bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <div>
+    <p class="block text-sm font-semibold text-slate-600 mb-1.5">Tên đăng nhập</p>
+    <p class="font-mono text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">{{ u.email }}</p>
+    <p class="text-xs text-slate-400 mt-1">Không đổi được tên đăng nhập. Cần tên khác thì tắt tài khoản này và tạo tài khoản mới. · Đăng nhập gần nhất: {{ fmt_login(u.last_login_at) }}</p>
+  </div>
+  <div>
+    <label for="ue-name" class="block text-sm font-semibold text-slate-600 mb-1.5">Họ tên</label>
+    <input id="ue-name" name="name" required maxlength="120" value="{{ form.name }}"
+           class="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+  </div>
+  <div>
+    <label for="ue-password" class="block text-sm font-semibold text-slate-600 mb-1.5">Đặt lại mật khẩu (để trống = giữ nguyên)</label>
+    <div class="flex gap-2">
+      <input id="ue-password" name="password" type="text" minlength="8" maxlength="100" autocomplete="new-password" spellcheck="false" placeholder="Mật khẩu mới, từ 8 ký tự"
+             class="flex-1 min-w-0 border border-slate-300 rounded-lg px-3 py-2.5 text-sm font-mono focus:outline-none focus:border-[#0b5ea8] focus:ring-2 focus:ring-[#0b5ea8]/20">
+      <button type="button" data-gen-password="ue-password" class="text-xs border border-slate-300 rounded-lg px-3 hover:bg-slate-50 whitespace-nowrap">Tạo ngẫu nhiên</button>
+    </div>
+    <p class="text-xs text-slate-400 mt-1">Đặt lại mật khẩu sẽ đăng xuất người này khỏi mọi thiết bị.</p>
+  </div>
+  <label class="flex items-start gap-3 text-sm">
+    <input type="checkbox" name="active" value="1" {% if form.active %}checked{% endif %} class="mt-1 w-4 h-4">
+    <span><b>Cho phép đăng nhập</b><br><span class="text-xs text-slate-400">Bỏ chọn để tắt tài khoản: người này bị đăng xuất ngay và không đăng nhập lại được.</span></span>
+  </label>
+  <div class="flex items-center gap-3 pt-1">
+    <button type="submit" class="bg-navy hover:bg-navy-2 text-white font-semibold rounded-lg px-5 py-2.5 text-sm transition-colors">Lưu thay đổi</button>
+    <a href="{{ url_for('users_page') }}" class="text-sm text-slate-500 hover:underline">Huỷ</a>
+  </div>
+</form>
+{% include "dashboard/_gen_password.html" %}
+{% endblock %}

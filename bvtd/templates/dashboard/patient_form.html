@@ -39,7 +39,7 @@
 
   <form method="POST" class="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
     <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    {% if mode == 'edit' %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+    {% if mode == 'edit' %}<input type="hidden" name="version" value="{{ version }}"><input type="hidden" name="next" value="{{ back }}">{% endif %}
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
       <div class="md:col-span-2">{{ field('full_name', 'Họ và tên', required=True) }}</div>
@@ -104,7 +104,7 @@
         Vẫn thêm (đây là người / lượt khám khác)
       </button>
       {% endif %}
-      <a href="{{ url_for('patients') }}" class="text-sm text-slate-500 hover:underline">Huỷ</a>
+      <a href="{{ back if mode == 'edit' and back else url_for('patients') }}" class="text-sm text-slate-500 hover:underline">Huỷ</a>
       {% if mode == 'edit' %}
       <a href="{{ url_for('patient_history', pid=pid) }}" class="text-sm text-slate-500 hover:underline ml-auto">Lịch sử thay đổi</a>
       {% endif %}

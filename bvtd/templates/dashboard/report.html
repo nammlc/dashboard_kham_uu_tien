@@ -35,8 +35,8 @@
     {% if date_from or date_to %}
     <a href="{{ url_for('report', period=period) }}" class="text-slate-500 hover:text-red-500">✕ Xoá lọc</a>
     {% endif %}
-    <a href="{{ url_for('report_csv', period=period, date_from=date_from, date_to=date_to) }}"
-       class="ml-1 border border-slate-300 text-slate-700 font-medium px-3 py-1.5 rounded-lg hover:bg-slate-50">CSV</a>
+    {% if not is_viewer %}<a href="{{ url_for('report_csv', period=period, date_from=date_from, date_to=date_to) }}"
+       class="ml-1 border border-slate-300 text-slate-700 font-medium px-3 py-1.5 rounded-lg hover:bg-slate-50">CSV</a>{% endif %}
   </form>
 </div>
 

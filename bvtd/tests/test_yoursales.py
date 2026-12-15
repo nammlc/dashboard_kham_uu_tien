@@ -365,3 +365,53 @@ class UnlockModal(AppTestCase, Base):
     def _ev(self, eid):
         with SMS.PD._conn() as c:
             return SMS.get_event(c, eid)
+
+
+# ═══════════ Sửa bệnh nhân: lưu xong quay về danh sách (giữ bộ lọc / trang), không ở lại form ═══════════
+class PatientEditRedirect(AppTestCase, Base):
+    def setUp(self):
+        AppTestCase.setUp(self); Base.setUp(self)
+        p = mock.patch("services.sheets.USE_POSTGRES", True); p.start(); self.addCleanup(p.stop)
+        with self.client.session_transaction() as s:
+            s["csrf"] = "tok"; s["last_active"] = time.time()
+        self.pid = SMS.PD.create_patient({"full_name": "TRẦN VĂN QUỲNH", "exam_date": "2026-10-21", "birth_year": "1960"}, "t@x.vn")
+        self.url = f"/benh-nhan/{self.pid}/sua"
+
+    def _form(self, **over):
+        p = SMS.PD.get_patient(self.pid)
+        d = {"csrf": "tok", "version": str(p["version"]), "full_name": "TRẦN VĂN QUỲNH", "exam_date": "2026-10-21", "birth_year": "1960", "status": ""}
+        d.update(over); return d
+
+    def test_save_goes_back_to_list_with_filters(self):
+        back = "/benh-nhan?q=quynh&page=2"
+        r = self.client.post(self.url, data=self._form(full_name="TRẦN VĂN QUỲNH A", next=back))
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, back))
+        self.assertEqual(SMS.PD.get_patient(self.pid)["full_name"], "TRẦN VĂN QUỲNH A")
+        self.assertIn("Đã lưu thay đổi", self.client.get(back).get_data(as_text=True))          # thông báo hiện ở danh sách
+
+    def test_no_change_also_goes_back_and_default_is_list(self):
+        r = self.client.post(self.url, data=self._form())
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/benh-nhan"))
+
+    def test_unsafe_next_is_ignored(self):
+        for bad in ("https://evil.example/x", "//evil.example", "/dang-xuat", "/benh-nhan/1/sua", "/benh-nhan\\evil"):
+            r = self.client.post(self.url, data=self._form(next=bad))
+            self.assertEqual(r.headers["Location"], "/benh-nhan", bad)
+
+    def test_list_links_carry_current_view_and_form_keeps_it(self):
+        from urllib.parse import parse_qs, urlsplit
+        from flask import render_template_string
+        with A.app.test_request_context("/benh-nhan?q=quynh&page=2"):                      # đúng biểu thức dùng trong patients.html
+            link = render_template_string("{{ url_for('patient_edit', pid=7, next=request.full_path.rstrip('?')) }}")
+        u = urlsplit(link)
+        self.assertEqual(u.path, "/benh-nhan/7/sua")
+        self.assertEqual(parse_qs(u.query)["next"], ["/benh-nhan?q=quynh&page=2"])
+        self.assertTrue("next=request.full_path" in open("templates/dashboard/patients.html", encoding="utf-8").read())
+        form = self.client.get(self.url + "?next=/benh-nhan%3Fq%3Dquynh").get_data(as_text=True)
+        self.assertTrue('name="next" value="/benh-nhan?q=quynh"' in form)
+        self.assertTrue('href="/benh-nhan?q=quynh" class="text-sm text-slate-500 hover:underline">Huỷ' in form)
+
+    def test_validation_error_stays_on_form_and_keeps_next(self):
+        r = self.client.post(self.url, data=self._form(full_name="", next="/benh-nhan?q=x"))
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue('name="next" value="/benh-nhan?q=x"' in r.get_data(as_text=True))
