@@ -89,6 +89,10 @@ class Config:
 
     # ── Trang đăng ký khám công khai (/dang-ky). Đặt REG_ENABLED=0 để tạm đóng ──────────
     REG_ENABLED = os.environ.get("REG_ENABLED", "1") != "0"
+    # ── Trang tra lại lịch hẹn công khai (/tra-cuu). LOOKUP_ENABLED=0 → tắt hẳn (404).
+    # LOOKUP_ALLOW_NAME_ONLY=0 → bắt buộc nhập số điện thoại (không cho tra bằng họ tên một mình — an toàn hơn về riêng tư).
+    LOOKUP_ENABLED = os.environ.get("LOOKUP_ENABLED", "1") != "0"
+    LOOKUP_ALLOW_NAME_ONLY = os.environ.get("LOOKUP_ALLOW_NAME_ONLY", "1") != "0"
 
     # ── Upload (file Excel Minh Lộ) ──────────────────────────────────────────
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024   # tối đa 10MB

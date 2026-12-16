@@ -147,7 +147,7 @@ def _norm_host(h: str) -> str:
 # Cho phép nhiều tên miền bệnh nhân, cách nhau bằng dấu phẩy
 _PATIENT_HOSTS = {_norm_host(h) for h in os.environ.get("PATIENT_HOST", "").split(",") if h.strip()}
 _PATIENT_PUBLIC_ONLY = os.environ.get("PATIENT_HOST_PUBLIC_ONLY", "0") == "1"
-_PATIENT_PUBLIC_PATHS = ("/dang-ky", "/dang-ky/xong", "/robots.txt", "/sitemap.xml", "/favicon.ico")
+_PATIENT_PUBLIC_PATHS = ("/dang-ky", "/dang-ky/xong", "/tra-cuu", "/robots.txt", "/sitemap.xml", "/favicon.ico")
 
 
 @app.before_request
@@ -233,7 +233,7 @@ def session_status():
 VIEWER_ENDPOINTS = frozenset({
     "patients", "report", "report_detail",                       # xem danh sách bệnh nhân + báo cáo
     "logout", "login", "keepalive", "session_status",            # phiên đăng nhập
-    "static", "favicon", "robots_txt", "sitemap_xml", "register_page", "register_done",   # tài nguyên / trang công khai
+    "static", "favicon", "robots_txt", "sitemap_xml", "register_page", "register_done", "lookup_page",   # tài nguyên / trang công khai
 })
 
 
@@ -2850,10 +2850,70 @@ def register_page():
                                    "Nếu vẫn lỗi, xin gọi điện cho bệnh viện.", 503)
             RG.remember_submitted(clean)
             cache.delete("main_df")
+            cache.delete(f"lk_df:{RG.vn_now().date()}")                # trang tra cứu thấy đơn vừa đăng ký ngay
 
     session["reg_done"] = summary
     session.update(RG.new_form_state())
     return redirect(url_for("register_done"))                          # PRG: tải lại trang không gửi lại đơn
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# TRA LẠI LỊCH HẸN KHÁM (công khai) — bệnh nhân nhập họ tên và/hoặc số điện thoại (chỉ cần một trong hai)
+# Thông tin trả về tối thiểu (ngày, giờ, khoa, trạng thái, tên đã che) — xem services/lookup.py
+# ════════════════════════════════════════════════════════════════════════════════
+_LOOKUP_CACHE_SECONDS = 30
+
+
+def _lookup_df():
+    """Bảng lịch hẹn đã thu gọn (chỉ cửa sổ ngày + vài cột), cache 30 giây: trang công khai không được bắt cơ sở dữ liệu đọc lại toàn bộ mỗi lượt."""
+    from services import lookup as LK, registration as RG
+    today = RG.vn_now().date()
+    key = f"lk_df:{today}"
+    df = cache.get(key)
+    if df is None:
+        df = LK.window(_get_df(), today)
+        cache.set(key, df, timeout=_LOOKUP_CACHE_SECONDS)
+    return df
+
+
+def _lookup_render(values=None, errors=None, banner="", result=None, status=200):
+    ctx = {"v": values or {}, "errors": errors or {}, "banner": banner, "result": result,
+           "csrf": session.get("lk_csrf", ""), "hotline": app.config.get("SMS_HOTLINE", ""),
+           "name_only": app.config.get("LOOKUP_ALLOW_NAME_ONLY", True), "lookback": __import__("services.lookup", fromlist=["LOOKBACK_DAYS"]).LOOKBACK_DAYS}
+    return _reg_no_store(app.make_response((render_template("lookup/form.html", **ctx), status)))       # có thông tin cá nhân → không lưu, không lập chỉ mục
+
+
+@app.route("/tra-cuu", methods=["GET", "POST"])
+def lookup_page():
+    from services import lookup as LK, registration as RG
+    if not app.config.get("LOOKUP_ENABLED", True):
+        abort(404)
+    if request.method == "GET":
+        session.update(LK.new_state())
+        return _lookup_render()
+
+    values = {k: v for k, v in request.form.items() if k in ("name", "phone")}
+    bad = LK.check_state(session, request.form)
+    if bad:
+        if "hết hạn" in bad or "quá lâu" in bad:
+            session.update(LK.new_state())
+        return _lookup_render(values, {}, bad, status=400)
+    ip = _reg_ip()
+    if LK.limited(ip):
+        _log("lookup_blocked", detail="Tra cứu lịch hẹn: quá nhiều lượt từ một thiết bị")
+        return _lookup_render(values, {}, "Bạn đã tra cứu quá nhiều lần. Vui lòng đợi vài phút rồi thử lại, hoặc gọi điện cho bệnh viện.", status=429)
+    clean, errors = LK.validate(request.form, app.config.get("LOOKUP_ALLOW_NAME_ONLY", True))
+    if errors:                                                            # lỗi nhập liệu không tính vào giới hạn
+        return _lookup_render(values, errors, status=422)
+    LK.count(ip)
+    try:
+        result = LK.find(_lookup_df(), clean["name"], clean["phone"], RG.vn_now().date())
+    except Exception:                                                     # noqa: BLE001 — không để lộ lỗi nội bộ ra trang công khai
+        app.logger.exception("tra cứu lịch hẹn lỗi")
+        return _lookup_render(values, {}, "Hệ thống đang bận, chưa tra cứu được. Vui lòng thử lại sau ít phút hoặc gọi điện cho bệnh viện.", status=503)
+    if not result["appts"]:
+        LK.count_miss(ip)                                                 # không thấy / trùng tên quá nhiều → tính vào hạn mức chống dò
+    return _lookup_render(values, {}, "", result)
 
 
 @app.route("/favicon.ico")
@@ -2868,7 +2928,7 @@ def favicon():
 def robots_txt():
     is_patient = (not _PATIENT_HOSTS) or _norm_host(request.host) in _PATIENT_HOSTS
     if is_patient:
-        body = ("User-agent: *\nAllow: /dang-ky\nDisallow: /dang-ky/xong\n"
+        body = ("User-agent: *\nAllow: /dang-ky\nDisallow: /dang-ky/xong\nDisallow: /tra-cuu\n"
                 f"Sitemap: {url_for('sitemap_xml', _external=True)}\n")
     else:
         body = "User-agent: *\nDisallow: /\n"             # tên miền admin: cấm bot

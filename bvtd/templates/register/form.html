@@ -33,6 +33,7 @@
   .intro h1{margin:0 0 10px;font-size:1.75rem;line-height:1.15;font-weight:700;letter-spacing:-.01em}
   .intro p{margin:0;color:#cfe0f3;font-size:1rem}
   .intro .priv{margin-top:16px;font-size:.85rem;color:#a9c4e2}
+  .intro .lk{margin-top:12px;font-size:.95rem}.intro .lk a{color:#fff;font-weight:600}
   .steps{display:none;list-style:none;margin:32px 0 0;padding:0}
   .steps a{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid rgba(255,255,255,.2);color:#fff;text-decoration:none;font-weight:600;transition:padding-left .15s}
   .steps li:last-child a{border-bottom:1px solid rgba(255,255,255,.2)}
@@ -139,6 +140,7 @@
     <li><a href="#h4"><b>4</b>Xác nhận</a></li>
   </ol>
   <p class="priv">Thông tin chỉ dùng để sắp xếp lịch khám tại bệnh viện.</p>
+  <p class="lk">Đã đặt lịch rồi? <a href="{{ url_for('lookup_page') }}">Tra lại lịch hẹn →</a></p>
 </section>
 
 <main class="wrap">

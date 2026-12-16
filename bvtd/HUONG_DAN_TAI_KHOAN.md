@@ -22,3 +22,12 @@ Menu **Hệ thống → Quản lý tài khoản** (`/quan-ly/tai-khoan`):
 - Quên mật khẩu bằng email không áp dụng cho tài khoản chỉ-xem: nhờ admin đặt lại.
 - Đăng nhập sai 8 lần / 15 phút (theo IP + tên đăng nhập) hoặc 40 lần / 15 phút (theo IP) thì bị tạm khoá — áp dụng cho cả admin.
 - Cơ sở dữ liệu: cột `admin_users.role` tự thêm khi khởi động (`ALTER … IF NOT EXISTS`). Test: `python -m unittest tests.test_roles`.
+
+## Bệnh nhân tự tra lại lịch hẹn (`/tra-cuu`, công khai)
+Trang không cần đăng nhập: bệnh nhân nhập **số điện thoại và/hoặc họ tên** — chỉ cần một trong hai (nhập cả hai thì phải khớp cả hai). Link nằm ở trang đăng ký và trang «Đăng ký thành công».
+- Chỉ hiện **ngày, giờ, chuyên khoa/khoa, trạng thái** và **họ tên đã che** (T**N V*N A*); không hiện SĐT, địa chỉ, CCCD. Chỉ tra lịch từ 14 ngày trước trở đi.
+- Tra bằng họ tên một mình: phải đủ họ + tên (≥ 2 từ); nếu trùng quá 3 người thì **không hiện gì** và yêu cầu nhập thêm SĐT.
+- Gõ có dấu hoặc không dấu đều được (TRẦN và TRẢN là hai tên khác nhau).
+- Chống lạm dụng: tối đa 60 lượt / 10 phút / IP, và 20 lượt «không tìm thấy» / 10 phút / IP; có CSRF + ô ẩn chống máy; trang không được lưu bộ nhớ đệm/không lập chỉ mục. Bị chặn thì ghi vào Nhật ký truy cập (không ghi SĐT).
+- Cấu hình (biến môi trường): `LOOKUP_ENABLED=0` tắt hẳn trang; `LOOKUP_ALLOW_NAME_ONLY=0` bắt buộc nhập SĐT (không cho tra bằng tên một mình — an toàn hơn về riêng tư). `SMS_HOTLINE` được hiện làm số hỗ trợ.
+- Đơn vừa đăng ký tra cứu thấy ngay; lịch do nhân viên sửa/nhập thì trang tra cứu cập nhật trong tối đa 30 giây.

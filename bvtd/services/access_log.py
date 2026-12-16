@@ -18,6 +18,7 @@ EVENTS = {
     "login_ok":        "Đăng nhập",
     "login_fail":      "Đăng nhập sai",
     "forbidden":       "Bị chặn (tài khoản chỉ-xem)",
+    "lookup_blocked":  "Tra cứu lịch hẹn bị chặn (quá nhiều lượt)",
     "user_create":     "Tạo tài khoản chỉ-xem",
     "user_edit":       "Sửa tài khoản chỉ-xem",
     "otp_setup":       "Bật / đổi điện thoại xác thực 2 bước",

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Tra lại lịch hẹn khám – BVĐK Tâm Đức Cầu Quan</title>
+{% include "_icons.html" %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#f4f6f3;--card:#fff;--ink:#0f2a3d;--muted:#4a6275;--line:#dbe3e8;--ctl:#7d94a6;--blue:#0b5ea8;--blue-d:#08457d;--green:#157a37;--amber:#9a5b00;--amber-bg:#fff4e0;--red:#b3261e;--red-bg:#fdecea;--sel:#e4effa;--font:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  *{box-sizing:border-box}
+  html{font-size:18px;-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.55;font-variant-numeric:tabular-nums}
+  button,input{font:inherit}
+  .intro{background:#0b3a6e;color:#fff;padding:18px 16px 24px}
+  .intro .brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .intro .logo{flex:none;width:48px;height:48px;border-radius:50%;background:#fff;display:block}
+  .intro .hos{font-weight:700;font-size:.95rem;line-height:1.3}
+  .intro h1{margin:0 0 10px;font-size:1.75rem;line-height:1.15;font-weight:700;letter-spacing:-.01em}
+  .intro p{margin:0;color:#cfe0f3;font-size:1rem}
+  .wrap{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+  label{display:block;font-weight:700;margin:0 0 6px}
+  .hint{color:var(--muted);font-size:.85rem;margin:6px 0 0}
+  input[type=text],input[type=tel]{width:100%;min-height:56px;padding:12px 14px;border:2px solid var(--ctl);border-radius:10px;background:#fff;color:var(--ink)}
+  input:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-color:var(--blue)}
+  .field{margin-bottom:18px}
+  .field.bad input{border-color:var(--red);background:var(--red-bg)}
+  .err{color:var(--red);font-weight:600;margin:6px 0 0;font-size:.95rem}
+  .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-weight:600;margin:-4px 0 14px}
+  .or:before,.or:after{content:"";flex:1;border-top:1px solid var(--line)}
+  .go{width:100%;min-height:60px;border:0;border-radius:10px;background:var(--blue);color:#fff;font-weight:700;font-size:1.1rem;cursor:pointer;transition:background-color .15s,transform .15s}
+  @media(hover:hover){.go:hover{background:var(--blue-d);transform:translateY(-1px)}}
+  .go:active{transform:scale(.99)}
+  .go:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  .banner{background:var(--red-bg);border:1px solid #f0b8b4;color:var(--red);border-radius:12px;padding:14px 16px;margin-bottom:16px;font-weight:600}
+  .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+  .res h2{margin:0 0 12px;font-size:1.25rem;line-height:1.3}
+  .appt{border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:12px;padding:14px 16px;margin-bottom:12px;background:#fff}
+  .appt.today{border-left-color:var(--green)}.appt.past,.appt.done{border-left-color:var(--ctl);background:#fafbfc}
+  .appt .d{font-weight:700;font-size:1.2rem;line-height:1.3}
+  .appt .t{font-size:1.5rem;font-weight:700;color:var(--blue-d);margin:2px 0}
+  .appt .m{color:var(--muted);margin:2px 0}
+  .chip{display:inline-block;font-size:.8rem;font-weight:700;border-radius:999px;padding:2px 10px;margin-bottom:6px;background:var(--sel);color:var(--blue-d)}
+  .chip.today{background:#e2f4e8;color:var(--green)}.chip.past,.chip.done{background:#edf0f2;color:var(--muted)}
+  .none{background:var(--amber-bg);border:1px solid #f1d6a4;color:#5b3600;border-radius:12px;padding:16px}
+  .none p{margin:0 0 8px}.none p:last-child{margin:0}
+  .note{color:var(--muted);font-size:.85rem;margin:14px 0 0}
+  .btn{display:block;text-align:center;text-decoration:none;font-weight:700;font-size:1.05rem;padding:14px;border-radius:10px;border:2px solid var(--blue);color:var(--blue-d);background:#fff;margin-top:12px;min-height:56px}
+  @media(hover:hover){.btn:hover{background:var(--sel)}}
+  .btn:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+  a{color:var(--blue-d)}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+  @media(min-width:900px){
+    .page{display:grid;grid-template-columns:minmax(360px,34%) minmax(0,1fr);align-items:start}
+    .intro{position:sticky;top:0;height:100vh;padding:40px 48px;display:flex;flex-direction:column}
+    .intro h1{margin-top:auto;font-size:2.4rem}.intro p{margin-bottom:auto}
+    .wrap{max-width:none;margin:0;padding:48px 56px 64px}
+    .wrap>*{max-width:720px;margin-left:auto;margin-right:auto}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+<section class="intro">
+  <div class="brand">
+    <img class="logo" src="{{ url_for('static', filename='logo.png') }}" width="48" height="48" alt="Logo bệnh viện">
+    <div class="hos">BVĐK Tâm Đức Cầu Quan</div>
+  </div>
+  <h1>Tra lại lịch hẹn khám</h1>
+  <p>Nhập họ tên <b>hoặc</b> số điện thoại bạn đã dùng khi đặt lịch. Chỉ cần một trong hai.</p>
+</section>
+
+<main class="wrap">
+  {% if banner %}<div class="banner" role="alert">{{ banner }}</div>{% endif %}
+
+  <form method="POST" class="card" novalidate autocomplete="on">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="hp" aria-hidden="true"><label>Để trống <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
+    {% if errors.get('form') %}<p class="err" role="alert" style="margin:0 0 14px">{{ errors['form'] }}</p>{% endif %}
+
+    <div class="field {% if errors.get('phone') %}bad{% endif %}">
+      <label for="lk-phone">Số điện thoại</label>
+      <input type="tel" id="lk-phone" name="phone" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="Ví dụ: 0912 345 678" value="{{ v.get('phone', '') }}"
+             {% if errors.get('phone') %}aria-invalid="true" aria-describedby="lk-phone-err"{% endif %}>
+      {% if errors.get('phone') %}<p class="err" id="lk-phone-err" role="alert">{{ errors['phone'] }}</p>{% endif %}
+    </div>
+
+    <div class="or" aria-hidden="true">hoặc</div>
+
+    <div class="field {% if errors.get('name') %}bad{% endif %}">
+      <label for="lk-name">Họ và tên</label>
+      <input type="text" id="lk-name" name="name" autocomplete="name" maxlength="80" placeholder="Ví dụ: Nguyễn Văn An" value="{{ v.get('name', '') }}"
+             {% if errors.get('name') %}aria-invalid="true" aria-describedby="lk-name-err"{% endif %}>
+      {% if errors.get('name') %}<p class="err" id="lk-name-err" role="alert">{{ errors['name'] }}</p>{% endif %}
+      <p class="hint">Gõ có dấu hoặc không dấu đều được. Nhập cả hai ô thì kết quả phải khớp cả hai.{% if not name_only %} Hiện cần nhập số điện thoại để tra cứu.{% endif %}</p>
+    </div>
+
+    <button type="submit" class="go">Tra cứu</button>
+  </form>
+
+  {% if result is not none %}
+  <section class="card res" aria-live="polite" aria-labelledby="res-title">
+    {% if result.appts %}
+      <h2 id="res-title">Tìm thấy {{ result.appts|length }}{% if result.more %}+{% endif %} lịch hẹn</h2>
+      {% for a in result.appts %}
+      <article class="appt {{ a.state }}">
+        <span class="chip {{ a.state }}">{{ {'upcoming': 'Sắp tới', 'today': 'Hôm nay', 'past': 'Đã qua ngày hẹn', 'done': 'Đã khám'}[a.state] }}</span>
+        <div class="d">{{ a.date_label }}</div>
+        <div class="t">{% if a.time %}{{ a.time }}{% else %}<span style="font-size:1rem;font-weight:600;color:var(--muted)">Chưa có giờ cụ thể</span>{% endif %}</div>
+        {% if a.place %}<div class="m">Chuyên khoa / khoa: <b>{{ a.place }}</b></div>{% endif %}
+        <div class="m">Họ tên: {{ a.name }}</div>
+      </article>
+      {% endfor %}
+      {% if result.more %}<p class="note">Còn {{ result.more }} lịch khác chưa hiển thị. Vui lòng gọi điện cho bệnh viện để biết thêm.</p>{% endif %}
+    {% elif result.too_many %}
+      <h2 id="res-title">Cần thêm thông tin</h2>
+      <div class="none"><p>Có nhiều người trùng họ tên này nên chưa thể hiển thị.</p><p><b>Vui lòng nhập thêm số điện thoại</b> bạn đã dùng khi đặt lịch để tra chính xác.</p></div>
+    {% else %}
+      <h2 id="res-title">Không tìm thấy lịch hẹn</h2>
+      <div class="none">
+        <p>Chưa có lịch hẹn nào (từ {{ lookback }} ngày trước trở đi) khớp với thông tin bạn nhập.</p>
+        <p>Hãy kiểm tra lại số điện thoại / họ tên, hoặc thử <b>chỉ nhập số điện thoại</b>.{% if hotline %} Cần hỗ trợ, gọi <a href="tel:{{ hotline|replace(' ', '') }}"><b>{{ hotline }}</b></a>.{% endif %}</p>
+      </div>
+    {% endif %}
+    <p class="note">Để bảo vệ thông tin cá nhân, trang này chỉ hiện ngày giờ khám và họ tên đã che bớt. Cần đổi hoặc huỷ lịch{% if hotline %}, vui lòng gọi <a href="tel:{{ hotline|replace(' ', '') }}">{{ hotline }}</a>{% else %}, vui lòng liên hệ bệnh viện{% endif %}.</p>
+  </section>
+  {% endif %}
+
+  <a class="btn" href="{{ url_for('register_page') }}">Đặt lịch khám mới</a>
+</main>
+</div>
+</body>
+</html>
