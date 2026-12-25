@@ -31,3 +31,12 @@ Trang không cần đăng nhập: bệnh nhân nhập **số điện thoại và
 - Chống lạm dụng: tối đa 60 lượt / 10 phút / IP, và 20 lượt «không tìm thấy» / 10 phút / IP; có CSRF + ô ẩn chống máy; trang không được lưu bộ nhớ đệm/không lập chỉ mục. Bị chặn thì ghi vào Nhật ký truy cập (không ghi SĐT).
 - Cấu hình (biến môi trường): `LOOKUP_ENABLED=0` tắt hẳn trang; `LOOKUP_ALLOW_NAME_ONLY=0` bắt buộc nhập SĐT (không cho tra bằng tên một mình — an toàn hơn về riêng tư). `SMS_HOTLINE` được hiện làm số hỗ trợ.
 - Đơn vừa đăng ký tra cứu thấy ngay; lịch do nhân viên sửa/nhập thì trang tra cứu cập nhật trong tối đa 30 giây.
+
+## Email báo admin khi có người mới đặt lịch
+Khi bệnh nhân bấm gửi đăng ký ở `/dang-ky` và **đơn được ghi thành công**, hệ thống gửi email cho admin (chạy nền, không làm chậm trang của bệnh nhân).
+- **Cần cấu hình email gửi đi** (đã dùng cho «Quên mật khẩu»): `GMAIL_USER` + `GMAIL_APP_PASSWORD` (hoặc `SMTP_HOST`, `SMTP_FROM`, …). Chưa cấu hình thì không gửi (đơn vẫn được ghi bình thường).
+- **Người nhận:** `REG_NOTIFY_EMAILS="a@benhvien.vn, b@benhvien.vn"`. Để trống = tất cả tài khoản **admin đang bật** có email (tài khoản chỉ-xem không nhận).
+- **Tắt:** `REG_NOTIFY=0`. Đặt `ADMIN_BASE_URL` (vd `https://quanly.ten-mien.vn`) để trong email có link mở danh sách bệnh nhân.
+- **Nội dung tối thiểu:** họ tên, năm sinh, số điện thoại, ngày giờ khám, chuyên khoa — **không** có địa chỉ, CCCD, triệu chứng. Tiêu đề chỉ chứa ngày khám.
+- **Không báo** đơn trùng (bấm gửi 2 lần), đơn nhập sai, đơn bị giới hạn, hoặc đơn ghi dữ liệu lỗi.
+- **Chống ngập hộp thư:** tối đa 40 email báo / giờ; quá mức thì bỏ qua email (đơn vẫn được ghi đủ, có ghi log).

@@ -89,6 +89,10 @@ class Config:
 
     # ── Trang đăng ký khám công khai (/dang-ky). Đặt REG_ENABLED=0 để tạm đóng ──────────
     REG_ENABLED = os.environ.get("REG_ENABLED", "1") != "0"
+    # ── Email báo admin khi có người mới đặt lịch (cần SMTP_* hoặc GMAIL_* ở trên).
+    # REG_NOTIFY=0 → tắt. REG_NOTIFY_EMAILS="a@x.vn, b@y.vn" → người nhận; để trống = tất cả tài khoản admin đang bật.
+    REG_NOTIFY = os.environ.get("REG_NOTIFY", "1") != "0"
+    REG_NOTIFY_EMAILS = os.environ.get("REG_NOTIFY_EMAILS", "").strip()
     # ── Trang tra lại lịch hẹn công khai (/tra-cuu). LOOKUP_ENABLED=0 → tắt hẳn (404).
     # LOOKUP_ALLOW_NAME_ONLY=0 → bắt buộc nhập số điện thoại (không cho tra bằng họ tên một mình — an toàn hơn về riêng tư).
     LOOKUP_ENABLED = os.environ.get("LOOKUP_ENABLED", "1") != "0"

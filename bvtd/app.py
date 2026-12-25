@@ -52,7 +52,7 @@ oauth.register(
 )
 
 # ── Cơ sở dữ liệu (SQLite trên máy chủ): tài khoản admin + nhật ký truy cập ────────────────
-from services import access_log as ACL, admin_users as ADM, db as DB, twofa as TF, mailer as MAIL, tokens as TK
+from services import access_log as ACL, admin_users as ADM, db as DB, twofa as TF, mailer as MAIL, tokens as TK, notify as NT
 
 
 _VN_WEEKDAYS = ("Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy", "Chủ nhật")
@@ -789,6 +789,50 @@ def _send_mail_async(to: str, subject: str, body: str) -> None:
         except Exception:                                            # noqa: BLE001
             app.logger.exception("gửi email thất bại")
     threading.Thread(target=run, daemon=True).start()
+
+
+def _send_mail_many_async(recipients: list, subject: str, body: str) -> None:
+    """Gửi cùng một thư cho nhiều người ở MỘT luồng nền, mỗi người một thư riêng (một địa chỉ hỏng không làm hỏng các địa chỉ khác)."""
+    cfg = dict(app.config)
+
+    def run():
+        for to in recipients:
+            try:
+                MAIL.send(cfg, to, subject, body)
+            except MAIL.MailError as e:
+                app.logger.warning("gửi email báo đăng ký thất bại (%s): %s", to, e)
+            except Exception:                                        # noqa: BLE001
+                app.logger.exception("gửi email báo đăng ký thất bại (%s)", to)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _notify_new_registration(summary: dict) -> None:
+    """Báo cho admin có đơn đặt lịch MỚI. Không bao giờ ném lỗi ra ngoài (đăng ký đã thành công, email chỉ là phần thêm)."""
+    try:
+        if not app.config.get("REG_NOTIFY", True):
+            return
+        if not MAIL.configured(app.config):
+            app.logger.info("register: chưa cấu hình SMTP nên không gửi email báo đăng ký mới")
+            return
+        rows = ()
+        if not NT.parse_addresses(app.config.get("REG_NOTIFY_EMAILS", "")):
+            try:
+                rows = _admins().list()
+            except (DB.NotConfigured, DB.DBError):
+                app.logger.warning("register: không đọc được danh sách admin để báo đăng ký mới")
+        to = NT.recipients(app.config, rows)
+        if not to:
+            app.logger.warning("register: không có người nhận email báo đăng ký mới (đặt REG_NOTIFY_EMAILS)")
+            return
+        if not NT.allow():
+            app.logger.warning("register: đã gửi quá %s email báo/giờ nên bỏ qua email này (đơn vẫn được ghi)", NT.MAX_PER_HOUR)
+            return
+        base = str(app.config.get("ADMIN_BASE_URL", "")).strip()
+        subject, body = NT.compose(summary, base if base.startswith(("http://", "https://")) else "",
+                                   __import__("services.registration", fromlist=["vn_now"]).vn_now().strftime("%H:%M %d/%m/%Y"))
+        _send_mail_many_async(to, subject, body)
+    except Exception:                                                # noqa: BLE001
+        app.logger.exception("register: lỗi khi báo email đăng ký mới (đơn vẫn được ghi)")
 
 
 def _admin_link(endpoint: str, **values) -> str:
@@ -2831,6 +2875,7 @@ def register_page():
         "already": False,
     }
 
+    is_new = False
     with _locked(_reg_lock) as got:                                   # tuần tự hoá: 2 lần bấm gần nhau không ghi đôi
         if not got:
             return _reg_render(values, {}, "Hệ thống đang bận. Vui lòng đợi vài giây rồi bấm Gửi lại.", 503)
@@ -2851,7 +2896,10 @@ def register_page():
             RG.remember_submitted(clean)
             cache.delete("main_df")
             cache.delete(f"lk_df:{RG.vn_now().date()}")                # trang tra cứu thấy đơn vừa đăng ký ngay
+            is_new = True
 
+    if is_new:
+        _notify_new_registration(summary)                             # email báo admin (chạy nền, lỗi không ảnh hưởng người đăng ký)
     session["reg_done"] = summary
     session.update(RG.new_form_state())
     return redirect(url_for("register_done"))                          # PRG: tải lại trang không gửi lại đơn
